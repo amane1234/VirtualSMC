@@ -175,8 +175,8 @@ namespace ITE {
 		return a * (1.0 - f) + (b * f);
 	}
 
-	// Returns UINT16_MAX (and leaves *found untouched if provided) when the curve for
-	// this fan has no valid points at all, instead of reading past the ends of the array.
+	// Return 0 when the curve for this fan has no valid points at all, instead of reading
+	// past the ends of the array.
 	uint16_t getCurveMin(uint8_t index) {
 		for (int i = 0; i <= 255; ++i) {
 			if (_pwmCurve[index][i] != UINT16_MAX)

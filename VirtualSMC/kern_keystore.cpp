@@ -855,16 +855,14 @@ SMC_RESULT VirtualSMCKeystore::getInfoByName(SMC_KEY key, SMC_DATA_SIZE &size, S
 		attr = currval->attr & ~SMC_KEY_ATTRIBUTE_CONST;
 
 		bool epciStrip = OSSwapInt32(*reinterpret_cast<uint32_t *>(valueEPCI->data) & 0xFF00) == 0xF000;
-		if (attr & (SMC_KEY_ATTRIBUTE_PRIVATE_READ|SMC_KEY_ATTRIBUTE_PRIVATE_WRITE)) {
-			// Consume the one-shot unlock here (see readValueByName/writeValueByName)
-			// rather than relying on the getByName() lookup above to clear it.
-			bool wasUnlocked = static_cast<VirtualSMCValueKPST *>(valueKPST)->unlocked();
-			static_cast<VirtualSMCValueKPST *>(valueKPST)->setUnlocked(false);
-			if ((attr & SMC_KEY_ATTRIBUTE_PRIVATE_READ) && epciStrip && !wasUnlocked)
-				attr &= ~SMC_KEY_ATTRIBUTE_READ;
-			if ((attr & SMC_KEY_ATTRIBUTE_PRIVATE_WRITE) && epciStrip && !wasUnlocked)
-				attr &= ~SMC_KEY_ATTRIBUTE_WRITE;
-		}
+		// Only look at the unlock state here, do not consume it: clients query the key info (for the
+		// size) right before reading or writing, and consuming the one-shot unlock here made that
+		// read/write fail. readValueByName()/writeValueByName() consume it.
+		bool unlocked = static_cast<VirtualSMCValueKPST *>(valueKPST)->unlocked();
+		if ((attr & SMC_KEY_ATTRIBUTE_PRIVATE_READ) && epciStrip && !unlocked)
+			attr &= ~SMC_KEY_ATTRIBUTE_READ;
+		if ((attr & SMC_KEY_ATTRIBUTE_PRIVATE_WRITE) && epciStrip && !unlocked)
+			attr &= ~SMC_KEY_ATTRIBUTE_WRITE;
 	} else {
 		SYSLOG_COND(reportMissingKeys || ADDPR(debugEnabled), "kstore", "key [%c%c%c%c] not found for info",
 					reinterpret_cast<char *>(&key)[0], reinterpret_cast<char *>(&key)[1],
