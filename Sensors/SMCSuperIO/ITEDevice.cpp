@@ -9,6 +9,7 @@
 
 #include <IOKit/IOLib.h>
 
+#include "kern_ssio_core.h"
 #include "ITEDevice.hpp"
 #include "SMCSuperIO.hpp"
 #include "Devices.hpp"
@@ -28,6 +29,9 @@ namespace ITE {
 			return 0;
 		}
 		uint16_t value = readByte(ITE_FAN_TACHOMETER_REG[index]);
+#if defined(SSIO_RUST)
+		return ssio_ite_tach8(index, static_cast<uint8_t>(value), readByte(ITE_FAN_TACHOMETER_DIVISOR_REGISTER));
+#else
 		// bits 0-2 - FAN1, bits 3-5 - FAN2, bit 6 - FAN3, bit 7 - reserved
 		uint8_t divisorByte = readByte(ITE_FAN_TACHOMETER_DIVISOR_REGISTER) & 0x7F;
 		uint8_t divisorShift = (divisorByte >> (3 * index)) & 0x7;
@@ -37,12 +41,17 @@ namespace ITE {
 		}
 		uint8_t divisor = 1 << divisorShift;
 		return value > 0 && value < 0xff ? 1.35e6f / (value * divisor) : 0;
+#endif
 	}
 
 	uint16_t ITEDevice::tachometerRead(uint8_t index) {
 		uint16_t value = readByte(ITE_FAN_TACHOMETER_REG[index]);
 		value |= readByte(ITE_FAN_TACHOMETER_EXT_REG[index]) << 8;
+#if defined(SSIO_RUST)
+		return ssio_ite_tach16(value);
+#else
 		return value > 0x3f && value < 0xffff ? (1.35e6f + value) / (value * 2) : 0;
+#endif
 	}
 
 	void ITEDevice::tachometerWrite(uint8_t index, uint8_t value, bool enabled) {
@@ -106,7 +115,11 @@ namespace ITE {
 		uint16_t value = readByteEC(ITE_EC_FAN_TACHOMETER_REG[index]);
 		value |= readByteEC(ITE_EC_FAN_TACHOMETER_EXT_REG[index]) << 8;
 		// FIXME: Need to think on this calculation.
+#if defined(SSIO_RUST)
+		return ssio_ite_tach16(value);
+#else
 		return value > 0x3f && value < 0xffff ? (1.35e6f + value) / (value * 2) : 0;
+#endif
 	}
 
 	float ITEDevice::voltageRead(uint8_t index) {
@@ -178,23 +191,34 @@ namespace ITE {
 	// Return 0 when the curve for this fan has no valid points at all, instead of reading
 	// past the ends of the array.
 	uint16_t getCurveMin(uint8_t index) {
+#if defined(SSIO_RUST)
+		return ssio_curve_min(_pwmCurve[index]);
+#else
 		for (int i = 0; i <= 255; ++i) {
 			if (_pwmCurve[index][i] != UINT16_MAX)
 				return _pwmCurve[index][i];
 		}
 		return 0;
+#endif
 	}
 
 	uint16_t getCurveMax(uint8_t index) {
+#if defined(SSIO_RUST)
+		return ssio_curve_max(_pwmCurve[index]);
+#else
 		for (int i = 255; i >= 0; --i) {
 			if (_pwmCurve[index][i] != UINT16_MAX)
 				return _pwmCurve[index][i];
 		}
 		return 0;
+#endif
 	}
 
 	// probably could do this better
 	uint8_t getCurveValue(uint8_t index, uint16_t rpm) {
+#if defined(SSIO_RUST)
+		return ssio_curve_value(_pwmCurve[index], rpm);
+#else
 	  for (int i = 0; i <= 255; ++i) {
 		if (_pwmCurve[index][i] == UINT16_MAX)
 			continue;
@@ -209,10 +233,14 @@ namespace ITE {
 			  return i;
 	  }
 	  return 255;
+#endif
 	}
 
 	// Returns true if at least one valid (rpm, pwm) point was parsed from str.
 	bool curveFromStr(uint8_t index, char* str) {
+#if defined(SSIO_RUST)
+		return ssio_curve_parse(_pwmCurve[index], str, strlen(str));
+#else
 		char *ptr, *split, *rpmS, *pwmS;
 		uint8_t pwm;
 		uint16_t rpm;
@@ -239,9 +267,13 @@ namespace ITE {
 		}
 
 		return foundPoint;
+#endif
 	}
 
 	void computeCurve(uint8_t index) {
+#if defined(SSIO_RUST)
+		ssio_curve_compute(_pwmCurve[index]);
+#else
 		for (int i = 0; i <= 255; i++) {
 			if (_pwmCurve[index][i] == UINT16_MAX)
 				continue;
@@ -263,6 +295,7 @@ namespace ITE {
 				break;
 			}
 		}
+#endif
 	}
 
 	void ITEDevice::updateTargets() {
@@ -298,7 +331,11 @@ namespace ITE {
 				_fanControlIndex[index] = index;
 
 			// Set default PWM values
+			#if defined(SSIO_RUST)
+			ssio_curve_reset(_pwmCurve[index]);
+#else
 			for (int i = 0; i < 256; ++i) _pwmCurve[index][i] = UINT16_MAX;
+#endif
 
 			// Set PWM curve
 			snprintf(name, sizeof(name), "fan%u-pwm", index);

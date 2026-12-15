@@ -5,6 +5,7 @@
 //  Copyright © 2021 vit9696. All rights reserved.
 //
 
+#include "kern_ssio_core.h"
 #include "ECDeviceGeneric.hpp"
 
 namespace EC {
@@ -19,6 +20,9 @@ namespace EC {
 	uint16_t ECDeviceGeneric::updateTachometer(uint8_t index) {
 		auto &t = tachometers[index];
 		auto val = readValue(t.addr, t.size == sizeof(uint16_t), t.bigEndian);
+#if defined(SSIO_RUST)
+		return ssio_ec_generic_tach(val, t.size == sizeof(uint16_t), t.inverse, t.mul, t.div, t.dividend);
+#endif
 		if (t.inverse)
 			val = (t.size == sizeof(uint16_t) ? 0xFFFF : 0xFF) - val;
 		auto r = val * t.mul / t.div;

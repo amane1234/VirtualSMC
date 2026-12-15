@@ -7,6 +7,7 @@
 //  @author joedm
 //
 
+#include "kern_ssio_core.h"
 #include "WinbondDevice.hpp"
 #include "SMCSuperIO.hpp"
 
@@ -52,6 +53,30 @@ namespace Winbond {
 	}
 	
 	void WinbondDevice::updateTachometers() {
+#if defined(SSIO_RUST)
+		uint8_t oldBytes[5], newBytes[5], counts[5];
+		uint16_t rpm[5];
+
+		for (uint8_t i = 0; i < 5; i++)
+			oldBytes[i] = readByte(WINBOND_TACHOMETER_DIVISOR[i]);
+
+		// the tables have 5 entries
+		uint8_t count = getTachometerCount() < 5 ? getTachometerCount() : 5;
+		for (uint8_t i = 0; i < count; i++)
+			counts[i] = readByte(WINBOND_TACHOMETER[i]);
+
+		ssio_winbond_tach(oldBytes, counts, WINBOND_TACHOMETER_DIVISOR0, WINBOND_TACHOMETER_DIVISOR1,
+						  WINBOND_TACHOMETER_DIVISOR2, count, rpm, newBytes);
+
+		for (uint8_t i = 0; i < count; i++)
+			setTachometerValue(i, rpm[i]);
+
+		// write new fan divisors
+		for (int i = 4; i >= 0; i--) {
+			if (oldBytes[i] != newBytes[i])
+				writeByte(WINBOND_TACHOMETER_DIVISOR[i], newBytes[i]);
+		}
+#else
 		uint64_t bits = 0;
 		
 		for (uint8_t i = 0; i < 5; i++) {
@@ -95,6 +120,7 @@ namespace Winbond {
 			bits = bits >> 8;
 			newBits = newBits >> 8;
 		}
+#endif
 	}
 
 	float WinbondDevice::voltageRead(uint8_t index) {
@@ -113,6 +139,9 @@ namespace Winbond {
 		if (index == 0) {
 			float v = static_cast<float>(readByte(WINBOND_VOLTAGE_REG1[index]));
             uint8_t vrmConfiguration = readByte(0x0018);
+#if defined(SSIO_RUST)
+			return ssio_winbond_vrm_voltage(static_cast<uint8_t>(v), vrmConfiguration);
+#endif
             if ((vrmConfiguration & 0x01) == 0) {
 				return 0.016f * v; // VRM8 formula
 			} else {

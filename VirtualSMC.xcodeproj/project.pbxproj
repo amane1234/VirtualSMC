@@ -1101,6 +1101,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = ABA30FD721336FFB00256A25 /* Build configuration list for PBXNativeTarget "SMCSuperIO" */;
 			buildPhases = (
+				5353494F4352555354000001 /* Build Rust core */,
 				AB445545216A8ECE0011E44E /* Headers */,
 				ABA30FD221336FFB00256A25 /* Sources */,
 				ABA30FD521336FFB00256A25 /* Frameworks */,
@@ -1456,6 +1457,26 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/bash;
 			shellScript = "if [ \"${CONFIGURATION}\" == \"Debug\" ]; then\n    rm -rf \"${BUILT_PRODUCTS_DIR}/${FULL_PRODUCT_NAME}/Contents/Resources\"\n    mkdir -p \"${BUILT_PRODUCTS_DIR}/${FULL_PRODUCT_NAME}/Contents/Resources\"\n    cp -r \"${SRCROOT}/VirtualSMCSDK\" \"${BUILT_PRODUCTS_DIR}/${FULL_PRODUCT_NAME}/Contents/Resources\"\nfi\n\nexit 0\n";
+		};
+		5353494F4352555354000001 /* Build Rust core */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Build Rust core";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(PROJECT_DIR)/SMCSuperIOCoreRust/target/obj/ssio_core.o",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "# The Rust core (SMCSuperIOCoreRust, value conversions and the fan PWM curve of the SuperIO devices) for the x86_64 slice; the 32-bit (ACID32) slice\n# always uses the C++ code. Build with SSIO_RUST=NO (xcodebuild ... SSIO_RUST=NO) to use the C++ for x86_64 too:\n# then an empty object takes the place of the Rust one.\nobj=\"${PROJECT_DIR}/SMCSuperIOCoreRust/target/obj/ssio_core.o\"\nif [[ \" ${ARCHS} \" != *\" x86_64 \"* ]]; then exit 0; fi\nif [ \"${SSIO_RUST:-YES}\" = \"NO\" ]; then\n  mkdir -p \"$(dirname \"$obj\")\"\n  echo \"\" | xcrun clang -x c -arch x86_64 -c - -o \"$obj\" || exit 1\n  exit 0\nfi\nexport PATH=\"$HOME/.cargo/bin:/usr/local/bin:/opt/homebrew/bin:$PATH\"\nif ! command -v cargo >/dev/null; then\n  echo \"error: cargo not found: install Rust (https://rustup.rs) or build with SSIO_RUST=NO\"\n  exit 1\nfi\nif command -v rustup >/dev/null && ! rustup target list --installed | grep -qx x86_64-apple-darwin; then\n  rustup target add x86_64-apple-darwin || exit 1\nfi\ncd \"${PROJECT_DIR}/SMCSuperIOCoreRust\" && OUT=\"$obj\" TARGET=x86_64-apple-darwin ./build-object.sh\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -2335,6 +2356,7 @@
 				GCC_ENABLE_KERNEL_DEVELOPMENT = NO;
 				GCC_GENERATE_DEBUGGING_SYMBOLS = NO;
 				GCC_PREPROCESSOR_DEFINITIONS = (
+					"SSIO_RUST_$(SSIO_RUST)=1",
 					"MODULE_VERSION=$(MODULE_VERSION)",
 					"PRODUCT_NAME=$(PRODUCT_NAME)",
 					"$(inherited)",
@@ -2368,9 +2390,18 @@
 					"-Wno-vla",
 					"-Wno-stdlibcxx-not-found",
 				);
-				OTHER_LDFLAGS = "-static";
+				OTHER_LDFLAGS = (
+					"-static",
+					"$(PROJECT_DIR)/SMCSuperIOCoreRust/target/obj/ssio_core.o",
+				);
+				"OTHER_LDFLAGS[arch=ACID32]" = (
+					"-static",
+					"-target",
+					"i386-apple-macos10.4",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = ru.joedm.SMCSuperIO;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				SSIO_RUST = YES;
 				WRAPPER_EXTENSION = kext;
 			};
 			name = Debug;
@@ -2387,6 +2418,7 @@
 				GCC_ENABLE_KERNEL_DEVELOPMENT = NO;
 				GCC_GENERATE_DEBUGGING_SYMBOLS = YES;
 				GCC_PREPROCESSOR_DEFINITIONS = (
+					"SSIO_RUST_$(SSIO_RUST)=1",
 					"MODULE_VERSION=$(MODULE_VERSION)",
 					"PRODUCT_NAME=$(PRODUCT_NAME)",
 				);
@@ -2420,10 +2452,19 @@
 					"-Wno-vla",
 					"-Wno-stdlibcxx-not-found",
 				);
-				OTHER_LDFLAGS = "-static";
+				OTHER_LDFLAGS = (
+					"-static",
+					"$(PROJECT_DIR)/SMCSuperIOCoreRust/target/obj/ssio_core.o",
+				);
+				"OTHER_LDFLAGS[arch=ACID32]" = (
+					"-static",
+					"-target",
+					"i386-apple-macos10.4",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = ru.joedm.SMCSuperIO;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRIP_STYLE = "non-global";
+				SSIO_RUST = YES;
 				WRAPPER_EXTENSION = kext;
 			};
 			name = Release;
@@ -2864,6 +2905,7 @@
 				GCC_ENABLE_FLOATING_POINT_LIBRARY_CALLS = NO;
 				GCC_GENERATE_DEBUGGING_SYMBOLS = NO;
 				GCC_PREPROCESSOR_DEFINITIONS = (
+					"SSIO_RUST_$(SSIO_RUST)=1",
 					"MODULE_VERSION=$(MODULE_VERSION)",
 					"PRODUCT_NAME=$(PRODUCT_NAME)",
 					"$(inherited)",
@@ -2922,7 +2964,10 @@
 					"-target",
 					"i386-apple-macos10.4",
 				);
-				OTHER_LDFLAGS = "-static";
+				OTHER_LDFLAGS = (
+					"-static",
+					"$(PROJECT_DIR)/SMCSuperIOCoreRust/target/obj/ssio_core.o",
+				);
 				"OTHER_LDFLAGS[arch=ACID32]" = (
 					"-static",
 					"-target",
@@ -2931,6 +2976,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = ru.usrsse2.SMCBatteryManager;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				VALID_ARCHS = "x86_64 ACID32";
+				SSIO_RUST = YES;
 				WRAPPER_EXTENSION = kext;
 			};
 			name = Sanitize;

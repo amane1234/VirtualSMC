@@ -7,6 +7,7 @@
 //  @author joedm
 //
 
+#include "kern_ssio_core.h"
 #include "FintekDevice.hpp"
 #include "SMCSuperIO.hpp"
 
@@ -28,6 +29,11 @@ namespace Fintek {
 	}
 	
 	uint16_t FintekDevice::tachometerRead(uint8_t index) {
+#if defined(SSIO_RUST)
+		uint8_t high = readByte(FINTEK_FAN_TACHOMETER_REG[index]);
+		uint8_t low = readByte(FINTEK_FAN_TACHOMETER_REG[index] + 1);
+		return ssio_fintek_tach(high, low);
+#else
 		int16_t value = readByte(FINTEK_FAN_TACHOMETER_REG[index]) << 8;
 		value |= readByte(FINTEK_FAN_TACHOMETER_REG[index] + 1);
 		
@@ -35,6 +41,7 @@ namespace Fintek {
 			value = (value < 0x0fff) ? 1.5e6f / value : 0;
 		}
 		return value;
+#endif
 	}
 
 	float FintekDevice::voltageRead(uint8_t index) {

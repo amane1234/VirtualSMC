@@ -1,0 +1,22 @@
+[package]
+name = "ssio_core"
+version = "0.1.0"
+edition = "2021"
+description = "SMCSuperIO's value conversions and fan PWM curve (ITEDevice.cpp and friends) in no_std Rust with a C ABI"
+publish = false
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[profile.release]
+panic = "abort"
+lto = true
+opt-level = "s"
+codegen-units = 1
+overflow-checks = false
+
+[profile.dev]
+panic = "abort"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }

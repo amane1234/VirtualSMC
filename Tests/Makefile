@@ -24,11 +24,25 @@ build/PmioRust.inc: ../VirtualSMC/kern_pmio.cpp
 build/pmio_diff: PmioDiff.cpp PmioReference.hpp PmioCompat.h ../VirtualSMC/kern_vsmc_core.h build/PmioRust.inc build/rust-object
 	$(CXX) $(CXXFLAGS) PmioDiff.cpp $(RUST_OBJ) -o $@
 
+build/ssio-object: $(wildcard ../SMCSuperIOCoreRust/src/*.rs) ../SMCSuperIOCoreRust/build-object.sh
+	cd ../SMCSuperIOCoreRust && ./build-object.sh
+	mkdir -p build && touch $@
+
+build/superio_diff: SuperIODiff.cpp SuperIOReference.hpp ../Sensors/SMCSuperIO/kern_ssio_core.h build/ssio-object
+	# float-cast-overflow: the original converts out-of-range floats (a fan count of 1 gives 1.5e6 as int16); the Rust code
+	# reproduces what x86_64 does with them
+	$(CXX) $(CXXFLAGS) -fno-sanitize=float-cast-overflow SuperIODiff.cpp ../SMCSuperIOCoreRust/target/obj/ssio_core.o -o $@
+
+# SMCSuperIOCoreRust against the C++ of the SuperIO devices (SuperIOReference.hpp)
+test_superio: build/superio_diff
+	cd ../SMCSuperIOCoreRust && cargo test --lib
+	CASES=$(CASES) ./build/superio_diff
+
 test: build/pmio_diff
 	cd ../VirtualSMCCoreRust && cargo test --lib
 	CASES=$(CASES) ./build/pmio_diff
 
 clean:
-	rm -rf build ../VirtualSMCCoreRust/target
+	rm -rf build ../VirtualSMCCoreRust/target ../SMCSuperIOCoreRust/target
 
-.PHONY: all test clean
+.PHONY: all test test_superio clean
