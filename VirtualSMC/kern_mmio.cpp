@@ -39,10 +39,10 @@ void SMCProtocolMMIO::submitData() {
 		MachInfo::setKernelWriting(false, KernelPatcher::kernelWriteLock);
 	}
 
-	if (dataSize != 0) {
-		bzero(dataBuffer, dataSize);
-		dataSize = 0;
-	}
+	// getKeyInfo() fills the buffer without setting dataSize, so clear all of it: stale bytes would
+	// otherwise be copied into the next response.
+	bzero(dataBuffer, sizeof(dataBuffer));
+	dataSize = 0;
 	
 	currentStatus = SMC_STATUS_KEY_DONE;
 	VirtualSMC::postInterrupt(SmcEventKeyDone);
@@ -130,6 +130,12 @@ void SMCProtocolMMIO::readValue() {
 		currentResult = VirtualSMC::getKeystore()->readValueByName(key, value);
 		if (currentResult == SmcSuccess) {
 			auto src = value->get(dataSize);
+			if (dataSize > SMC_MAX_DATA_SIZE) {
+				// Would be copied past dataBuffer
+				dataSize = 0;
+				currentResult = SmcKeySizeMismatch;
+				return;
+			}
 			lilu_os_memcpy(dataBuffer, src, dataSize);
 			return;
 		}

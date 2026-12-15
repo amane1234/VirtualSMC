@@ -22,13 +22,14 @@ namespace EC {
 		auto val = readValue(t.addr, t.size == sizeof(uint16_t), t.bigEndian);
 #if defined(SSIO_RUST)
 		return ssio_ec_generic_tach(val, t.size == sizeof(uint16_t), t.inverse, t.mul, t.div, t.dividend);
-#endif
+#else
 		if (t.inverse)
 			val = (t.size == sizeof(uint16_t) ? 0xFFFF : 0xFF) - val;
 		auto r = val * t.mul / t.div;
 		if (t.dividend != 0 && r != 0)
 			return t.dividend / r;
 		return r;
+#endif
 	}
 
 	const char *ECDeviceGeneric::getTachometerName(uint8_t index) {

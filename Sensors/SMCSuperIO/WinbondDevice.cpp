@@ -141,12 +141,13 @@ namespace Winbond {
             uint8_t vrmConfiguration = readByte(0x0018);
 #if defined(SSIO_RUST)
 			return ssio_winbond_vrm_voltage(static_cast<uint8_t>(v), vrmConfiguration);
-#endif
+#else
             if ((vrmConfiguration & 0x01) == 0) {
 				return 0.016f * v; // VRM8 formula
 			} else {
 				return 0.00488f * v + 0.69f; // VRM9 formula
 			}
+#endif
 		}
         // read battery voltage if enabled
 		if (WINBOND_VOLTAGE_REG1[index] == WINBOND_VOLTAGE_VBAT) {

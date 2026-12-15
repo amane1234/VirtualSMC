@@ -116,7 +116,8 @@ void SMCProtocolPMIO::loadValueInBuffer() {
 	currentResult = VirtualSMC::getKeystore()->readValueByName(currentKey, value);
 	if (currentResult == SmcSuccess) {
 		auto src = value->get(dataSize);
-		if (dataSize == currentSize) {
+		// A value larger than the buffer would be copied past dataBuffer (the Rust core refuses it too).
+		if (dataSize == currentSize && dataSize <= SMC_MAX_DATA_SIZE) {
 			lilu_os_memcpy(dataBuffer, src, dataSize);
 			return;
 		}
