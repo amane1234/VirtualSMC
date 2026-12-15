@@ -16,6 +16,85 @@ const SMCInfo::Memory SMCProtocolPMIO::MemoryInfo[] {
 
 const size_t SMCProtocolPMIO::MemoryInfoSize {arrsize(MemoryInfo)};
 
+#if defined(VSMC_RUST)
+// VirtualSMCCoreRust has these values built in; they must match AppleSmc.h
+static_assert(VSMC_PMIO_MAX_DATA == SMC_MAX_DATA_SIZE && sizeof(vsmc_pmio) == 136, "kern_vsmc_core.h layout");
+static_assert(SMC_STATUS_AWAITING_DATA == 0x01 && SMC_STATUS_BUSY == 0x04 && SMC_STATUS_GOT_COMMAND == 0x08 &&
+			  SMC_STATUS_KEY_DONE == 0x20 && SMC_STATUS_READY == 0x40, "status bits (pmio.rs)");
+static_assert(SmcCmdReadValue == 0x10 && SmcCmdWriteValue == 0x11 && SmcCmdGetKeyFromIndex == 0x12 &&
+			  SmcCmdGetKeyInfo == 0x13 && SmcCmdReset == 0x14, "commands (pmio.rs)");
+static_assert(SmcSuccess == 0 && SmcCommCollision == 128 && SmcSpuriousData == 129 && SmcBadCommand == 130 &&
+			  SmcKeySizeMismatch == 135, "results (pmio.rs)");
+static_assert(sizeof(SMC_KEY) == 4 && sizeof(SMC_KEY_INDEX) == 4 && sizeof(SMC_KEY_TYPE) == 4 &&
+			  sizeof(SMC_DATA_SIZE) == 1 && sizeof(SMC_KEY_ATTRIBUTES) == 1, "field sizes (pmio.rs)");
+#endif
+
+#if defined(VSMC_RUST)
+
+void SMCProtocolPMIO::handleRequest(uint32_t request) {
+	auto keystore = VirtualSMC::getKeystore();
+	switch (request) {
+		case VSMC_PMIO_REQ_READ_VALUE: {
+			const VirtualSMCValue *value {nullptr};
+			auto result = keystore->readValueByName(state.key, value);
+			SMC_DATA_SIZE size {0};
+			const SMC_DATA *src = (result == SmcSuccess && value) ? value->get(size) : nullptr;
+			vsmc_pmio_complete_read(&state, result, src, src ? size : 0);
+			break;
+		}
+		case VSMC_PMIO_REQ_WRITE_VALUE:
+			vsmc_pmio_complete_write(&state, keystore->writeValueByName(state.key, state.buffer));
+			break;
+		case VSMC_PMIO_REQ_KEY_FROM_INDEX: {
+			SMC_KEY key {0};
+			auto result = keystore->readNameByIndex(state.key_index, key);
+			vsmc_pmio_complete_key(&state, result, key);
+			break;
+		}
+		case VSMC_PMIO_REQ_KEY_INFO: {
+			SMC_DATA_SIZE size {0};
+			SMC_KEY_TYPE type {0};
+			SMC_KEY_ATTRIBUTES attr {0};
+			auto result = keystore->getInfoByName(state.key, size, type, attr);
+			vsmc_pmio_complete_key_info(&state, result, size, type, attr);
+			break;
+		}
+		default:
+			break;
+	}
+}
+
+void SMCProtocolPMIO::writeData(uint8_t v) {
+	handleRequest(vsmc_pmio_write_data(&state, v));
+}
+
+void SMCProtocolPMIO::writeCommand(SMC_COMMAND c) {
+	if (state.status != SMC_STATUS_READY && state.status != SMC_STATUS_KEY_DONE)
+		SYSLOG("pmio", "writecmd got unexpected state %02X for cmd %02X, resetting", state.status, c);
+	vsmc_pmio_write_command(&state, c);
+	if (state.result == SmcBadCommand)
+		SYSLOG("pmio", "writecmd got unsupported cmd %02X", c);
+}
+
+uint8_t SMCProtocolPMIO::readData() {
+	return vsmc_pmio_read_data(&state);
+}
+
+SMC_STATUS SMCProtocolPMIO::readStatus() {
+	return state.status;
+}
+
+SMC_RESULT SMCProtocolPMIO::readResult() {
+	return state.result;
+}
+
+void SMCProtocolPMIO::setInterrupt(SMC_EVENT_CODE code, const void *data, size_t dataSize) {
+	//TODO: properly implement PMIO interrupts
+	vsmc_pmio_interrupt(&state);
+}
+
+#else
+
 void SMCProtocolPMIO::resetDevice() {
 	currentResult = SmcSuccess;
 	currentStatus = SMC_STATUS_READY;
@@ -243,3 +322,5 @@ void SMCProtocolPMIO::setInterrupt(SMC_EVENT_CODE code, const void *data, size_t
 	//TODO: properly implement PMIO interrupts
 	currentStatus = SMC_STATUS_READY;
 }
+
+#endif /* VSMC_RUST */

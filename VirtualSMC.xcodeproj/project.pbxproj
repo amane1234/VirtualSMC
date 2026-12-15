@@ -1025,6 +1025,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 1C748C311C21952C0024EED2 /* Build configuration list for PBXNativeTarget "VirtualSMC" */;
 			buildPhases = (
+				5653534D4352555354000001 /* Build Rust core */,
 				1C748C221C21952C0024EED2 /* Sources */,
 				1C748C231C21952C0024EED2 /* Frameworks */,
 				1C748C241C21952C0024EED2 /* Headers */,
@@ -1367,6 +1368,26 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		5653534D4352555354000001 /* Build Rust core */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Build Rust core";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(PROJECT_DIR)/VirtualSMCCoreRust/target/obj/vsmc_core.o",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "# The Rust core (VirtualSMCCoreRust, the SMC port I/O protocol) for the x86_64 slice; the 32-bit (ACID32) slice\n# always uses the C++ code. Build with VSMC_RUST=NO (xcodebuild ... VSMC_RUST=NO) to use the C++ for x86_64 too:\n# then an empty object takes the place of the Rust one.\nobj=\"${PROJECT_DIR}/VirtualSMCCoreRust/target/obj/vsmc_core.o\"\nif [[ \" ${ARCHS} \" != *\" x86_64 \"* ]]; then exit 0; fi\nif [ \"${VSMC_RUST:-YES}\" = \"NO\" ]; then\n  mkdir -p \"$(dirname \"$obj\")\"\n  echo \"\" | xcrun clang -x c -arch x86_64 -c - -o \"$obj\" || exit 1\n  exit 0\nfi\nexport PATH=\"$HOME/.cargo/bin:/usr/local/bin:/opt/homebrew/bin:$PATH\"\nif ! command -v cargo >/dev/null; then\n  echo \"error: cargo not found: install Rust (https://rustup.rs) or build with VSMC_RUST=NO\"\n  exit 1\nfi\nif command -v rustup >/dev/null && ! rustup target list --installed | grep -qx x86_64-apple-darwin; then\n  rustup target add x86_64-apple-darwin || exit 1\nfi\ncd \"${PROJECT_DIR}/VirtualSMCCoreRust\" && OUT=\"$obj\" TARGET=x86_64-apple-darwin ./build-object.sh\n";
+		};
 		415A275B26AB762400718BCB /* Post-process Binary */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;
@@ -1804,6 +1825,7 @@
 				GCC_ENABLE_KERNEL_DEVELOPMENT = NO;
 				GCC_GENERATE_DEBUGGING_SYMBOLS = NO;
 				GCC_PREPROCESSOR_DEFINITIONS = (
+					"VSMC_RUST_$(VSMC_RUST)=1",
 					"MODULE_VERSION=$(MODULE_VERSION)",
 					"PRODUCT_NAME=$(PRODUCT_NAME)",
 					"LILU_CUSTOM_IOKIT_INIT=1",
@@ -1861,7 +1883,10 @@
 					"-target",
 					"i386-apple-macos10.4",
 				);
-				OTHER_LDFLAGS = "-static";
+				OTHER_LDFLAGS = (
+					"-static",
+					"$(PROJECT_DIR)/VirtualSMCCoreRust/target/obj/vsmc_core.o",
+				);
 				"OTHER_LDFLAGS[arch=ACID32]" = (
 					"-static",
 					"-target",
@@ -1869,6 +1894,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = as.vit9696.VirtualSMC;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				VSMC_RUST = YES;
 				VALID_ARCHS = "x86_64 ACID32";
 				WRAPPER_EXTENSION = kext;
 			};
@@ -1887,6 +1913,7 @@
 				GCC_ENABLE_KERNEL_DEVELOPMENT = NO;
 				GCC_GENERATE_DEBUGGING_SYMBOLS = YES;
 				GCC_PREPROCESSOR_DEFINITIONS = (
+					"VSMC_RUST_$(VSMC_RUST)=1",
 					"MODULE_VERSION=$(MODULE_VERSION)",
 					"PRODUCT_NAME=$(PRODUCT_NAME)",
 					"LILU_CUSTOM_IOKIT_INIT=1",
@@ -1944,7 +1971,10 @@
 					"-target",
 					"i386-apple-macos10.4",
 				);
-				OTHER_LDFLAGS = "-static";
+				OTHER_LDFLAGS = (
+					"-static",
+					"$(PROJECT_DIR)/VirtualSMCCoreRust/target/obj/vsmc_core.o",
+				);
 				"OTHER_LDFLAGS[arch=ACID32]" = (
 					"-static",
 					"-target",
@@ -1952,6 +1982,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = as.vit9696.VirtualSMC;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				VSMC_RUST = YES;
 				STRIP_STYLE = "non-global";
 				VALID_ARCHS = "x86_64 ACID32";
 				WRAPPER_EXTENSION = kext;
@@ -2689,6 +2720,7 @@
 				GCC_ENABLE_KERNEL_DEVELOPMENT = NO;
 				GCC_GENERATE_DEBUGGING_SYMBOLS = NO;
 				GCC_PREPROCESSOR_DEFINITIONS = (
+					"VSMC_RUST_$(VSMC_RUST)=1",
 					"MODULE_VERSION=$(MODULE_VERSION)",
 					"PRODUCT_NAME=$(PRODUCT_NAME)",
 					"LILU_CUSTOM_IOKIT_INIT=1",
@@ -2750,7 +2782,10 @@
 					"-target",
 					"i386-apple-macos10.4",
 				);
-				OTHER_LDFLAGS = "-static";
+				OTHER_LDFLAGS = (
+					"-static",
+					"$(PROJECT_DIR)/VirtualSMCCoreRust/target/obj/vsmc_core.o",
+				);
 				"OTHER_LDFLAGS[arch=ACID32]" = (
 					"-static",
 					"-target",
@@ -2758,6 +2793,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = as.vit9696.VirtualSMC;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				VSMC_RUST = YES;
 				VALID_ARCHS = "x86_64 ACID32";
 				WRAPPER_EXTENSION = kext;
 			};

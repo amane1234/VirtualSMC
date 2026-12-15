@@ -29,6 +29,8 @@ jobs:
       - name: Lilu Bootstrap
         run: |
           src=$(/usr/bin/curl -Lfs https://raw.githubusercontent.com/acidanthera/Lilu/master/Lilu/Scripts/bootstrap.sh) && eval "$src" || exit 1
+      - name: Rust toolchain
+        run: rustup target add x86_64-apple-darwin
 
       - run: xcodebuild -jobs 1 -target Package -configuration Debug -arch ACID32 -arch x86_64
       - run: xcodebuild -jobs 1 -target Package -configuration Release -arch ACID32 -arch x86_64
@@ -64,6 +66,8 @@ jobs:
       - name: Lilu Bootstrap
         run: |
           src=$(/usr/bin/curl -Lfs https://raw.githubusercontent.com/acidanthera/Lilu/master/Lilu/Scripts/bootstrap.sh) && eval "$src" || exit 1
+      - name: Rust toolchain
+        run: rustup target add x86_64-apple-darwin
 
       - run: xcodebuild analyze -quiet -scheme Package -target Package -configuration Debug -arch ACID32 -arch x86_64 CLANG_ANALYZER_OUTPUT=plist-html CLANG_ANALYZER_OUTPUT_DIR="$(pwd)/clang-analyze" && [ "$(find clang-analyze -name "*.html")" = "" ]
       - run: xcodebuild clean -quiet -scheme Package
@@ -87,6 +91,8 @@ jobs:
       - name: Lilu Bootstrap
         run: |
           src=$(/usr/bin/curl -Lfs https://raw.githubusercontent.com/acidanthera/Lilu/master/Lilu/Scripts/bootstrap.sh) && eval "$src" || exit 1
+      - name: Rust toolchain
+        run: rustup target add x86_64-apple-darwin
 
       - name: Run Coverity
         run: |

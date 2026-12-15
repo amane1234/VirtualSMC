@@ -11,7 +11,25 @@
 #include <VirtualSMCSDK/AppleSmcBridge.hpp>
 #include <VirtualSMCSDK/kern_smcinfo.hpp>
 
+#if defined(__LP64__) && !defined(VSMC_RUST_NO)
+// The protocol is implemented in Rust (VirtualSMCCoreRust); the 32-bit (ACID32) build, and a build with
+// VSMC_RUST=NO, keep the C++ in kern_pmio.cpp
+#define VSMC_RUST 1
+#include "kern_vsmc_core.h"
+#endif
+
 class SMCProtocolPMIO {
+#if defined(VSMC_RUST)
+	/**
+	 *  The protocol state (kern_vsmc_core.h)
+	 */
+	vsmc_pmio state;
+
+	/**
+	 *  Answers the keystore request of a written byte
+	 */
+	void handleRequest(uint32_t request);
+#else
 	/**
 	 *  Key info
 	 */
@@ -104,8 +122,15 @@ class SMCProtocolPMIO {
 	 *  Loads key info in data buffer
 	 */
 	void loadKeyInfoInBuffer();
+#endif
 
 public:
+#if defined(VSMC_RUST)
+	SMCProtocolPMIO() {
+		vsmc_pmio_init(&state);
+	}
+#endif
+
 	
 	/**
 	 *  Protocol i/o area size
