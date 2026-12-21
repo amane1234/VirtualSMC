@@ -9,14 +9,14 @@
 
 
 namespace EC {
-	uint16_t ECDeviceNUC::readBigWordMMIOCached(uint32_t addr) {
+	uint8_t ECDeviceNUC::readByteMMIOCached(uint32_t addr) {
 		for (int i = 0; i < MmioCacheSize; i++) {
 			uint16_t key = cachedMmio[i] >> 16;
 			if (key == (uint16_t)addr) {
-				return cachedMmio[i] & 0xFFFF;
+				return cachedMmio[i] & 0xFF;
 			}
 		}
-		uint16_t value = readBigWordMMIO(addr);
+		uint8_t value = readByteMMIO(addr);
 		int last = (cachedMmioLast + 1) % MmioCacheSize;
 		cachedMmio[last] = ((addr & 0xFFFF) << 16) | value;
 		cachedMmioLast = last;
@@ -84,7 +84,7 @@ namespace EC {
 
 	SMC_KEY ECDeviceNUC::getTemperatureSMCKeyForType(uint16_t type, int index) {
 		switch (type) {
-			case B_NUC_EC_TEMP_TYPE_INTERNAL_AMBIENT: return KeyTH0P(index);
+			case B_NUC_EC_TEMP_TYPE_INTERNAL_AMBIENT: return KeyTA0P(index);
 			case B_NUC_EC_TEMP_TYPE_CPU_VRM: return KeyTC0P(index);
 			case B_NUC_EC_TEMP_TYPE_DGPU_VRM: return KeyTG0P(index);
 			case B_NUC_EC_TEMP_TYPE_SSD_M2_SLOT_1: return KeyTH0P(0);

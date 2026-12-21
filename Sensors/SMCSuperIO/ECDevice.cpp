@@ -109,6 +109,19 @@ namespace EC {
 
 		setupExtraKeys(vsmcPlugin);
 
+		// Devices with typed sensors do not know their keys in advance: some types have no key at all,
+		// and several sensors may have the same type. Keep the first one, a duplicate is never found.
+		auto &keys = vsmcPlugin.data;
+		for (size_t i = 0; i < keys.size();) {
+			bool drop = keys[i].key == KeyInvalid;
+			for (size_t j = 0; j < i && !drop; j++)
+				drop = keys[j].key == keys[i].key;
+			if (drop)
+				keys.erase(i);
+			else
+				i++;
+		}
+
 		qsort(const_cast<VirtualSMCKeyValue *>(vsmcPlugin.data.data()), vsmcPlugin.data.size(), sizeof(VirtualSMCKeyValue), VirtualSMCKeyValue::compare);
 	}
 
@@ -137,6 +150,7 @@ namespace EC {
 		mmioMap = mmioDesc->map();
 		if (mmioMap == nullptr) {
 			SYSLOG("ssio", "cannot map EC descriptor space");
+			mmioDesc->complete();
 			OSSafeReleaseNULL(mmioDesc);
 			return false;
 		}

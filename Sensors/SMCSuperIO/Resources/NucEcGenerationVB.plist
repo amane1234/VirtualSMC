@@ -75,7 +75,7 @@
 				<key>SmcKeyType</key>
 				<string>SmcKeyTypeSp78</string>
 				<key>ReadValue</key>
-				<string>readBigWordMMIO(EC::B_NUC_EC_VB_CPU_TEMP_U8)</string>
+				<string>readByteMMIO(EC::B_NUC_EC_VB_CPU_TEMP_U8)</string>
 			</dict>
 			<dict>
 				<key>Name</key>
@@ -85,7 +85,7 @@
 				<key>SmcKeyType</key>
 				<string>SmcKeyTypeSp78</string>
 				<key>ReadValue</key>
-				<string>readBigWordMMIO(EC::B_NUC_EC_VB_GPU_TEMP_U8)</string>
+				<string>readByteMMIO(EC::B_NUC_EC_VB_GPU_TEMP_U8)</string>
 			</dict>
 			<dict>
 				<key>Name</key>
@@ -95,25 +95,25 @@
 				<key>SmcKeyType</key>
 				<string>SmcKeyTypeSp78</string>
 				<key>ReadValue</key>
-				<string>readBigWordMMIO(EC::B_NUC_EC_VB_PCH_TEMP_U8)</string>
+				<string>readByteMMIO(EC::B_NUC_EC_VB_PCH_TEMP_U8)</string>
 			</dict>
 			<dict>
 				<key>Name</key>
 				<string>TVRMCPU</string>
 				<key>ReadValue</key>
-				<string>readBigWordMMIO(EC::B_NUC_EC_VB_CPU_VR_TEMP_U8)</string>
+				<string>readByteMMIO(EC::B_NUC_EC_VB_CPU_VR_TEMP_U8)</string>
 			</dict>
 			<dict>
 				<key>Name</key>
 				<string>TVRMGPU</string>
 				<key>ReadValue</key>
-				<string>readBigWordMMIO(EC::B_NUC_EC_VB_GPU_VR_U8)</string>
+				<string>readByteMMIO(EC::B_NUC_EC_VB_GPU_VR_U8)</string>
 			</dict>
 			<dict>
 				<key>Name</key>
 				<string>TMLB</string>
 				<key>ReadValue</key>
-				<string>readBigWordMMIO(EC::B_NUC_EC_VB_MOTHERBOARD_TEMP_U8)</string>
+				<string>readByteMMIO(EC::B_NUC_EC_VB_MOTHERBOARD_TEMP_U8)</string>
 			</dict>
 		</array>
 	</dict>

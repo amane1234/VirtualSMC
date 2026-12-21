@@ -110,6 +110,9 @@ namespace EC {
 		uint8_t readBytePMIO(uint8_t addr);
 		void writeBytePMIO(uint8_t addr, uint8_t value);
 
+		uint8_t readByteMMIO(uint32_t addr) {
+			return mmioArea[addr];
+		}
 		uint16_t readBigWordMMIO(uint32_t addr) {
 			return (mmioArea[addr] << 8) | mmioArea[addr + 1];
 		}

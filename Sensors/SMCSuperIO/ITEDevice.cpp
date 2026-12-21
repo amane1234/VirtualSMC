@@ -22,6 +22,24 @@ namespace ITE {
 	uint8_t _initialFanPwmControlExt[ITE_MAX_TACHOMETER_COUNT];
 	bool _restoreDefaultFanPwmControlRequired[ITE_MAX_TACHOMETER_COUNT];
 	bool _hasExtReg;
+	bool _fanHidden[ITE_MAX_TACHOMETER_COUNT];
+
+	// Chips with a separate 8-bit PWM duty register for every fan
+	static constexpr const char *ITE_EXT_REG_MODELS[] {
+		"ITE IT8613E", "ITE IT8620E", "ITE IT8625E", "ITE IT8628E", "ITE IT8631E", "ITE IT8638", "ITE IT8655E", "ITE IT8665E",
+		"ITE IT8686E", "ITE IT8688E", "ITE IT8689E", "ITE IT8721F", "ITE IT8728F", "ITE IT8772E", "ITE IT8792E", "ITE IT8795E"
+	};
+
+	// Chips that have PWM control registers 4 to 6 at another place
+	static constexpr const char *ITE_ALT_PWM_REG_MODELS[] { "ITE IT8625E", "ITE IT8665E" };
+
+	template <size_t N>
+	static bool isAnyOf(const char *name, const char *const (&models)[N]) {
+		for (auto model : models)
+			if (!strcmp(name, model))
+				return true;
+		return false;
+	}
 
 	uint16_t ITEDevice::tachometerRead8bit(uint8_t index) {
 		if (index > 2) {
@@ -63,7 +81,7 @@ namespace ITE {
 
 			if (_hasExtReg)
 			{
-				if (strcmp(getModelName(), "ITE IT8689E"))
+				if (!strcmp(getModelName(), "ITE IT8689E"))
 					writeByte(FAN_PWM_CTRL_REG[index], 0x7F);
 				else
 					writeByte(FAN_PWM_CTRL_REG[index], _initialFanPwmControl[index] & 0x7F);
@@ -82,7 +100,7 @@ namespace ITE {
 			_initialFanPwmControl[index] = readByte(FAN_PWM_CTRL_REG[index]);
 
 			if (index < 3)
-				_initialFanOutputModeEnabled[index] = readByte(FAN_MAIN_CTRL_REG) != 0; // Save default control reg value.
+				_initialFanOutputModeEnabled[index] = (readByte(FAN_MAIN_CTRL_REG) & (1 << index)) != 0; // Save default control reg value.
 
 			if (_hasExtReg)
 				_initialFanPwmControlExt[index] = readByte(FAN_PWM_CTRL_EXT_REG[index]);
@@ -146,7 +164,7 @@ namespace ITE {
 
 	uint8_t ITEDevice::readByteEC(uint16_t addr) {
 		auto addrPort = getDevicePort();
-		auto dataPort = addr + 1;
+		auto dataPort = addrPort + 1;
 
 		::outb(addrPort, ITE_I2EC_D2ADR_REG);
 		::outb(dataPort, ITE_I2EC_ADDR_H);
@@ -166,7 +184,7 @@ namespace ITE {
 
 	void ITEDevice::writeByteEC(uint16_t addr, uint8_t value) {
 		auto addrPort = getDevicePort();
-		auto dataPort = addr + 1;
+		auto dataPort = addrPort + 1;
 
 		::outb(addrPort, ITE_I2EC_D2ADR_REG);
 		::outb(dataPort, ITE_I2EC_ADDR_H);
@@ -301,9 +319,20 @@ namespace ITE {
 	void ITEDevice::updateTargets() {
 		// Update target speeds
 		for (uint8_t index = 0; index < getTachometerCount(); index++) {
-			DBGLOG("ssio", "ITEDevice Fan %u RPM %d Manual %u", index, getTargetValue(index), getManualValue(index));
+			// Hidden fans have no keys and no curve
+			if (_fanHidden[index])
+				continue;
 
-			ITEDevice::tachometerWrite(_fanControlIndex[index], getCurveValue(index, getTargetValue(index)), getManualValue(index));
+			bool manual = getManualValue(index) != 0;
+			DBGLOG("ssio", "ITEDevice Fan %u RPM %d Manual %u", index, getTargetValue(index), manual);
+
+			// Several fans may share one control, do not take it away from the one in manual mode
+			bool controlInUse = false;
+			for (uint8_t other = 0; !manual && other < getTachometerCount(); other++)
+				controlInUse |= !_fanHidden[other] && _fanControlIndex[other] == _fanControlIndex[index] && getManualValue(other) != 0;
+
+			if (!controlInUse)
+				ITEDevice::tachometerWrite(_fanControlIndex[index], getCurveValue(index, getTargetValue(index)), manual);
 		}
 	}
 
@@ -320,7 +349,8 @@ namespace ITE {
 
 			// Skip hidden fans
 			snprintf(name, sizeof(name), "fan%u-hide", index);
-			if (WIOKit::getOSDataValue<uint8_t>(lpc, name, tmp))
+			_fanHidden[index] = WIOKit::getOSDataValue<uint8_t>(lpc, name, tmp);
+			if (_fanHidden[index])
 				continue;
 
 			// Set control index
@@ -436,6 +466,7 @@ namespace ITE {
 				if (address != verifyAddress || address < 0x100 || (address & 0xF007) != 0) {
 					DBGLOG("ssio", "ITEDevice address verify check error: address = 0x%04X, verifyAddress = 0x%04X", address, verifyAddress);
 					delete detectedDevice;
+					leave(port);
 					return nullptr;
 				}
 			}
@@ -448,16 +479,9 @@ namespace ITE {
 					   static_cast<ITEDevice *>(detectedDevice)->readByteEC(ITE_EC_GCTRL_BASE + ITE_EC_GCTRL_ECHIPID2),
 					   static_cast<ITEDevice *>(detectedDevice)->readByteEC(ITE_EC_GCTRL_BASE + ITE_EC_GCTRL_ECHIPVER));
 			} else {
-				if (strcmp(detectedDevice->getModelName(), "ITE IT8721F") || strcmp(detectedDevice->getModelName(), "ITE IT8728F") || strcmp(detectedDevice->getModelName(), "ITE IT8665E") || strcmp(detectedDevice->getModelName(), "ITE IT8686E") || strcmp(detectedDevice->getModelName(), "ITE IT8688E") || strcmp(detectedDevice->getModelName(), "ITE IT8689E") ||
-					strcmp(detectedDevice->getModelName(), "ITE IT8795E") || strcmp(detectedDevice->getModelName(), "ITE IT8628E") ||
-					strcmp(detectedDevice->getModelName(), "ITE IT8638")  ||
-					strcmp(detectedDevice->getModelName(), "ITE IT8625E") || strcmp(detectedDevice->getModelName(), "ITE IT8620E") ||
-					strcmp(detectedDevice->getModelName(), "ITE IT8613E") || strcmp(detectedDevice->getModelName(), "ITE IT8792E") ||
-					strcmp(detectedDevice->getModelName(), "ITE IT8655E") || strcmp(detectedDevice->getModelName(), "ITE IT8631E"))
-				{
+				if (isAnyOf(detectedDevice->getModelName(), ITE_EXT_REG_MODELS))
 					_hasExtReg = true;
-				}
-				if (strcmp(detectedDevice->getModelName(), "ITE IT8665E") || strcmp(detectedDevice->getModelName(), "ITE IT8625E"))
+				if (isAnyOf(detectedDevice->getModelName(), ITE_ALT_PWM_REG_MODELS))
 					lilu_os_memcpy(&FAN_PWM_CTRL_REG, &FAN_PWM_CTRL_REG_ALT, ITE_MAX_TACHOMETER_COUNT);
 			}
 		}

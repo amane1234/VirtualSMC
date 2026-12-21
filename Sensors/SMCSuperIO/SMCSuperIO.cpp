@@ -73,6 +73,8 @@ bool SMCSuperIO::start(IOService *provider) {
 	}
 
 	dataSource->setupKeys(vsmcPlugin);
+	// Keys are looked up with a binary search
+	qsort(const_cast<VirtualSMCKeyValue *>(vsmcPlugin.data.data()), vsmcPlugin.data.size(), sizeof(VirtualSMCKeyValue), VirtualSMCKeyValue::compare);
 	SYSLOG("ssio", "detected device %s", dataSource->getModelName());
 
 	PMinit();
@@ -92,7 +94,13 @@ bool SMCSuperIO::start(IOService *provider) {
 	}
 	// done
 	DBGLOG("ssio", "starting up SuperIO sensors done %d", vsmcNotifier != nullptr);
-	return vsmcNotifier != nullptr;
+	if (vsmcNotifier)
+		return true;
+
+	// The timer must not outlive a failed start
+	PMstop();
+	timerEventSource->cancelTimeout();
+	workloop->removeEventSource(timerEventSource);
 
 startFailed:
 	OSSafeReleaseNULL(workloop);

@@ -69,7 +69,7 @@
 				<key>SmcKeyType</key>
 				<string>SmcKeyTypeSp78</string>
 				<key>ReadValue</key>
-				<string>readBigWordMMIO(EC::B_NUC_EC_V8_DIMM_TEMP_U8)</string>
+				<string>readByteMMIO(EC::B_NUC_EC_V8_PCH_TEMP_U8)</string>
 			</dict>
 			<dict>
 				<key>Name</key>
@@ -79,19 +79,19 @@
 				<key>SmcKeyType</key>
 				<string>SmcKeyTypeSp78</string>
 				<key>ReadValue</key>
-				<string>readBigWordMMIO(EC::B_NUC_EC_V8_DIMM_TEMP_U8)</string>
+				<string>readByteMMIO(EC::B_NUC_EC_V8_DIMM_TEMP_U8)</string>
 			</dict>
 			<dict>
 				<key>Name</key>
 				<string>TVRM</string>
 				<key>ReadValue</key>
-				<string>readBigWordMMIO(EC::B_NUC_EC_V8_VR_TEMP_U8)</string>
+				<string>readByteMMIO(EC::B_NUC_EC_V8_VR_TEMP_U8)</string>
 			</dict>
 			<dict>
 				<key>Name</key>
 				<string>TMLB</string>
 				<key>ReadValue</key>
-				<string>readBigWordMMIO(EC::B_NUC_EC_V8_MOTHERBOARD_TEMP_U8)</string>
+				<string>readByteMMIO(EC::B_NUC_EC_V8_MOTHERBOARD_TEMP_U8)</string>
 			</dict>
 		</array>
 	</dict>

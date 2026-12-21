@@ -33,9 +33,9 @@ public:
 
 	const char* getTachometerName(uint8_t index) override {
 		switch (index) {
-			case 0: return getTachometerNameForType(readBigWordMMIOCached(EC::B_NUC_EC_V9_FAN1_TYPE_U8));
-			case 1: return getTachometerNameForType(readBigWordMMIOCached(EC::B_NUC_EC_V9_FAN2_TYPE_U8));
-			case 2: return getTachometerNameForType(readBigWordMMIOCached(EC::B_NUC_EC_V9_FAN3_TYPE_U8));
+			case 0: return getTachometerNameForType(readByteMMIOCached(EC::B_NUC_EC_V9_FAN1_TYPE_U8));
+			case 1: return getTachometerNameForType(readByteMMIOCached(EC::B_NUC_EC_V9_FAN2_TYPE_U8));
+			case 2: return getTachometerNameForType(readByteMMIOCached(EC::B_NUC_EC_V9_FAN3_TYPE_U8));
 			default: break;
 		}
 		return nullptr;
@@ -60,11 +60,11 @@ public:
 
 	const char* getVoltageName(uint8_t index) override {
 		switch (index) {
-			case 0: return getVoltageNameForType(readBigWordMMIOCached(EC::B_NUC_EC_V9_VOLTAGE1_TYPE_U8));
-			case 1: return getVoltageNameForType(readBigWordMMIOCached(EC::B_NUC_EC_V9_VOLTAGE2_TYPE_U8));
-			case 2: return getVoltageNameForType(readBigWordMMIOCached(EC::B_NUC_EC_V9_VOLTAGE3_TYPE_U8));
-			case 3: return getVoltageNameForType(readBigWordMMIOCached(EC::B_NUC_EC_V9_VOLTAGE4_TYPE_U8));
-			case 4: return getVoltageNameForType(readBigWordMMIOCached(EC::B_NUC_EC_V9_VOLTAGE5_TYPE_U8));
+			case 0: return getVoltageNameForType(readByteMMIOCached(EC::B_NUC_EC_V9_VOLTAGE1_TYPE_U8));
+			case 1: return getVoltageNameForType(readByteMMIOCached(EC::B_NUC_EC_V9_VOLTAGE2_TYPE_U8));
+			case 2: return getVoltageNameForType(readByteMMIOCached(EC::B_NUC_EC_V9_VOLTAGE3_TYPE_U8));
+			case 3: return getVoltageNameForType(readByteMMIOCached(EC::B_NUC_EC_V9_VOLTAGE4_TYPE_U8));
+			case 4: return getVoltageNameForType(readByteMMIOCached(EC::B_NUC_EC_V9_VOLTAGE5_TYPE_U8));
 			default: break;
 		}
 		return nullptr;
@@ -72,11 +72,11 @@ public:
 
 protected:
 	void setupVoltageKeys(VirtualSMCAPI::Plugin &vsmcPlugin) override {
-		VirtualSMCAPI::addKey(getVoltageSMCKeyForType(readBigWordMMIOCached(EC::B_NUC_EC_V9_VOLTAGE1_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithFlt(0,  new VoltageKey(getSmcSuperIO(), this, 0)));
-		VirtualSMCAPI::addKey(getVoltageSMCKeyForType(readBigWordMMIOCached(EC::B_NUC_EC_V9_VOLTAGE2_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithFlt(0,  new VoltageKey(getSmcSuperIO(), this, 1)));
-		VirtualSMCAPI::addKey(getVoltageSMCKeyForType(readBigWordMMIOCached(EC::B_NUC_EC_V9_VOLTAGE3_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithFlt(0,  new VoltageKey(getSmcSuperIO(), this, 2)));
-		VirtualSMCAPI::addKey(getVoltageSMCKeyForType(readBigWordMMIOCached(EC::B_NUC_EC_V9_VOLTAGE4_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithFlt(0,  new VoltageKey(getSmcSuperIO(), this, 3)));
-		VirtualSMCAPI::addKey(getVoltageSMCKeyForType(readBigWordMMIOCached(EC::B_NUC_EC_V9_VOLTAGE5_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithFlt(0,  new VoltageKey(getSmcSuperIO(), this, 4)));
+		VirtualSMCAPI::addKey(getVoltageSMCKeyForType(readByteMMIOCached(EC::B_NUC_EC_V9_VOLTAGE1_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithFlt(0,  new VoltageKey(getSmcSuperIO(), this, 0)));
+		VirtualSMCAPI::addKey(getVoltageSMCKeyForType(readByteMMIOCached(EC::B_NUC_EC_V9_VOLTAGE2_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithFlt(0,  new VoltageKey(getSmcSuperIO(), this, 1)));
+		VirtualSMCAPI::addKey(getVoltageSMCKeyForType(readByteMMIOCached(EC::B_NUC_EC_V9_VOLTAGE3_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithFlt(0,  new VoltageKey(getSmcSuperIO(), this, 2)));
+		VirtualSMCAPI::addKey(getVoltageSMCKeyForType(readByteMMIOCached(EC::B_NUC_EC_V9_VOLTAGE4_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithFlt(0,  new VoltageKey(getSmcSuperIO(), this, 3)));
+		VirtualSMCAPI::addKey(getVoltageSMCKeyForType(readByteMMIOCached(EC::B_NUC_EC_V9_VOLTAGE5_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithFlt(0,  new VoltageKey(getSmcSuperIO(), this, 4)));
 	}
 public:
 	uint8_t getTemperatureCount() override {
@@ -85,9 +85,9 @@ public:
 
 	float updateTemperature(uint8_t index) override {
 		switch (index) {
-			case 0: return (float)readBigWordMMIO(EC::B_NUC_EC_V9_TEMP1_U8) / 1000;
-			case 1: return (float)readBigWordMMIO(EC::B_NUC_EC_V9_TEMP2_U8) / 1000;
-			case 2: return (float)readBigWordMMIO(EC::B_NUC_EC_V9_TEMP3_U8) / 1000;
+			case 0: return readByteMMIO(EC::B_NUC_EC_V9_TEMP1_U8);
+			case 1: return readByteMMIO(EC::B_NUC_EC_V9_TEMP2_U8);
+			case 2: return readByteMMIO(EC::B_NUC_EC_V9_TEMP3_U8);
 			default: break;
 		}
 		return temperatureRead(index);
@@ -95,9 +95,9 @@ public:
 
 	const char* getTemperatureName(uint8_t index) override {
 		switch (index) {
-			case 0: return getTemperatureNameForType(readBigWordMMIOCached(EC::B_NUC_EC_V9_TEMP1_TYPE_U8));
-			case 1: return getTemperatureNameForType(readBigWordMMIOCached(EC::B_NUC_EC_V9_TEMP2_TYPE_U8));
-			case 2: return getTemperatureNameForType(readBigWordMMIOCached(EC::B_NUC_EC_V9_TEMP3_TYPE_U8));
+			case 0: return getTemperatureNameForType(readByteMMIOCached(EC::B_NUC_EC_V9_TEMP1_TYPE_U8));
+			case 1: return getTemperatureNameForType(readByteMMIOCached(EC::B_NUC_EC_V9_TEMP2_TYPE_U8));
+			case 2: return getTemperatureNameForType(readByteMMIOCached(EC::B_NUC_EC_V9_TEMP3_TYPE_U8));
 			default: break;
 		}
 		return nullptr;
@@ -105,9 +105,9 @@ public:
 
 protected:
 	void setupTemperatureKeys(VirtualSMCAPI::Plugin &vsmcPlugin) override {
-		VirtualSMCAPI::addKey(getTemperatureSMCKeyForType(readBigWordMMIOCached(EC::B_NUC_EC_V9_TEMP1_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new TemperatureKey(getSmcSuperIO(), this, 0)));
-		VirtualSMCAPI::addKey(getTemperatureSMCKeyForType(readBigWordMMIOCached(EC::B_NUC_EC_V9_TEMP2_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new TemperatureKey(getSmcSuperIO(), this, 1)));
-		VirtualSMCAPI::addKey(getTemperatureSMCKeyForType(readBigWordMMIOCached(EC::B_NUC_EC_V9_TEMP3_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new TemperatureKey(getSmcSuperIO(), this, 2)));
+		VirtualSMCAPI::addKey(getTemperatureSMCKeyForType(readByteMMIOCached(EC::B_NUC_EC_V9_TEMP1_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new TemperatureKey(getSmcSuperIO(), this, 0)));
+		VirtualSMCAPI::addKey(getTemperatureSMCKeyForType(readByteMMIOCached(EC::B_NUC_EC_V9_TEMP2_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new TemperatureKey(getSmcSuperIO(), this, 1)));
+		VirtualSMCAPI::addKey(getTemperatureSMCKeyForType(readByteMMIOCached(EC::B_NUC_EC_V9_TEMP3_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new TemperatureKey(getSmcSuperIO(), this, 2)));
 	}
 
 };
@@ -482,12 +482,12 @@ public:
 
 	float updateTemperature(uint8_t index) override {
 		switch (index) {
-			case 0: return readBigWordMMIO(EC::B_NUC_EC_VB_CPU_TEMP_U8);
-			case 1: return readBigWordMMIO(EC::B_NUC_EC_VB_GPU_TEMP_U8);
-			case 2: return readBigWordMMIO(EC::B_NUC_EC_VB_PCH_TEMP_U8);
-			case 3: return readBigWordMMIO(EC::B_NUC_EC_VB_CPU_VR_TEMP_U8);
-			case 4: return readBigWordMMIO(EC::B_NUC_EC_VB_GPU_VR_U8);
-			case 5: return readBigWordMMIO(EC::B_NUC_EC_VB_MOTHERBOARD_TEMP_U8);
+			case 0: return readByteMMIO(EC::B_NUC_EC_VB_CPU_TEMP_U8);
+			case 1: return readByteMMIO(EC::B_NUC_EC_VB_GPU_TEMP_U8);
+			case 2: return readByteMMIO(EC::B_NUC_EC_VB_PCH_TEMP_U8);
+			case 3: return readByteMMIO(EC::B_NUC_EC_VB_CPU_VR_TEMP_U8);
+			case 4: return readByteMMIO(EC::B_NUC_EC_VB_GPU_VR_U8);
+			case 5: return readByteMMIO(EC::B_NUC_EC_VB_MOTHERBOARD_TEMP_U8);
 			default: break;
 		}
 		return temperatureRead(index);
@@ -1033,10 +1033,10 @@ public:
 
 	float updateTemperature(uint8_t index) override {
 		switch (index) {
-			case 0: return readBigWordMMIO(EC::B_NUC_EC_V8_DIMM_TEMP_U8);
-			case 1: return readBigWordMMIO(EC::B_NUC_EC_V8_DIMM_TEMP_U8);
-			case 2: return readBigWordMMIO(EC::B_NUC_EC_V8_VR_TEMP_U8);
-			case 3: return readBigWordMMIO(EC::B_NUC_EC_V8_MOTHERBOARD_TEMP_U8);
+			case 0: return readByteMMIO(EC::B_NUC_EC_V8_PCH_TEMP_U8);
+			case 1: return readByteMMIO(EC::B_NUC_EC_V8_DIMM_TEMP_U8);
+			case 2: return readByteMMIO(EC::B_NUC_EC_V8_VR_TEMP_U8);
+			case 3: return readByteMMIO(EC::B_NUC_EC_V8_MOTHERBOARD_TEMP_U8);
 			default: break;
 		}
 		return temperatureRead(index);
@@ -1418,12 +1418,12 @@ public:
 
 	const char* getTachometerName(uint8_t index) override {
 		switch (index) {
-			case 0: return getTachometerNameForType(readBigWordMMIOCached(EC::B_NUC_EC_VA_FAN1_TYPE_U8));
-			case 1: return getTachometerNameForType(readBigWordMMIOCached(EC::B_NUC_EC_VA_FAN2_TYPE_U8));
-			case 2: return getTachometerNameForType(readBigWordMMIOCached(EC::B_NUC_EC_VA_FAN3_TYPE_U8));
-			case 3: return getTachometerNameForType(readBigWordMMIOCached(EC::B_NUC_EC_VA_FAN4_TYPE_U8));
-			case 4: return getTachometerNameForType(readBigWordMMIOCached(EC::B_NUC_EC_VA_FAN5_TYPE_U8));
-			case 5: return getTachometerNameForType(readBigWordMMIOCached(EC::B_NUC_EC_VA_FAN6_TYPE_U8));
+			case 0: return getTachometerNameForType(readByteMMIOCached(EC::B_NUC_EC_VA_FAN1_TYPE_U8));
+			case 1: return getTachometerNameForType(readByteMMIOCached(EC::B_NUC_EC_VA_FAN2_TYPE_U8));
+			case 2: return getTachometerNameForType(readByteMMIOCached(EC::B_NUC_EC_VA_FAN3_TYPE_U8));
+			case 3: return getTachometerNameForType(readByteMMIOCached(EC::B_NUC_EC_VA_FAN4_TYPE_U8));
+			case 4: return getTachometerNameForType(readByteMMIOCached(EC::B_NUC_EC_VA_FAN5_TYPE_U8));
+			case 5: return getTachometerNameForType(readByteMMIOCached(EC::B_NUC_EC_VA_FAN6_TYPE_U8));
 			default: break;
 		}
 		return nullptr;
@@ -1449,12 +1449,12 @@ public:
 
 	const char* getVoltageName(uint8_t index) override {
 		switch (index) {
-			case 0: return getVoltageNameForType(readBigWordMMIOCached(EC::B_NUC_EC_VA_VOLTAGE1_TYPE_U8));
-			case 1: return getVoltageNameForType(readBigWordMMIOCached(EC::B_NUC_EC_VA_VOLTAGE2_TYPE_U8));
-			case 2: return getVoltageNameForType(readBigWordMMIOCached(EC::B_NUC_EC_VA_VOLTAGE3_TYPE_U8));
-			case 3: return getVoltageNameForType(readBigWordMMIOCached(EC::B_NUC_EC_VA_VOLTAGE4_TYPE_U8));
-			case 4: return getVoltageNameForType(readBigWordMMIOCached(EC::B_NUC_EC_VA_VOLTAGE5_TYPE_U8));
-			case 5: return getVoltageNameForType(readBigWordMMIOCached(EC::B_NUC_EC_VA_VOLTAGE6_TYPE_U8));
+			case 0: return getVoltageNameForType(readByteMMIOCached(EC::B_NUC_EC_VA_VOLTAGE1_TYPE_U8));
+			case 1: return getVoltageNameForType(readByteMMIOCached(EC::B_NUC_EC_VA_VOLTAGE2_TYPE_U8));
+			case 2: return getVoltageNameForType(readByteMMIOCached(EC::B_NUC_EC_VA_VOLTAGE3_TYPE_U8));
+			case 3: return getVoltageNameForType(readByteMMIOCached(EC::B_NUC_EC_VA_VOLTAGE4_TYPE_U8));
+			case 4: return getVoltageNameForType(readByteMMIOCached(EC::B_NUC_EC_VA_VOLTAGE5_TYPE_U8));
+			case 5: return getVoltageNameForType(readByteMMIOCached(EC::B_NUC_EC_VA_VOLTAGE6_TYPE_U8));
 			default: break;
 		}
 		return nullptr;
@@ -1462,12 +1462,12 @@ public:
 
 protected:
 	void setupVoltageKeys(VirtualSMCAPI::Plugin &vsmcPlugin) override {
-		VirtualSMCAPI::addKey(getVoltageSMCKeyForType(readBigWordMMIOCached(EC::B_NUC_EC_VA_VOLTAGE1_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithFlt(0,  new VoltageKey(getSmcSuperIO(), this, 0)));
-		VirtualSMCAPI::addKey(getVoltageSMCKeyForType(readBigWordMMIOCached(EC::B_NUC_EC_VA_VOLTAGE2_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithFlt(0,  new VoltageKey(getSmcSuperIO(), this, 1)));
-		VirtualSMCAPI::addKey(getVoltageSMCKeyForType(readBigWordMMIOCached(EC::B_NUC_EC_VA_VOLTAGE3_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithFlt(0,  new VoltageKey(getSmcSuperIO(), this, 2)));
-		VirtualSMCAPI::addKey(getVoltageSMCKeyForType(readBigWordMMIOCached(EC::B_NUC_EC_VA_VOLTAGE4_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithFlt(0,  new VoltageKey(getSmcSuperIO(), this, 3)));
-		VirtualSMCAPI::addKey(getVoltageSMCKeyForType(readBigWordMMIOCached(EC::B_NUC_EC_VA_VOLTAGE5_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithFlt(0,  new VoltageKey(getSmcSuperIO(), this, 4)));
-		VirtualSMCAPI::addKey(getVoltageSMCKeyForType(readBigWordMMIOCached(EC::B_NUC_EC_VA_VOLTAGE6_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithFlt(0,  new VoltageKey(getSmcSuperIO(), this, 5)));
+		VirtualSMCAPI::addKey(getVoltageSMCKeyForType(readByteMMIOCached(EC::B_NUC_EC_VA_VOLTAGE1_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithFlt(0,  new VoltageKey(getSmcSuperIO(), this, 0)));
+		VirtualSMCAPI::addKey(getVoltageSMCKeyForType(readByteMMIOCached(EC::B_NUC_EC_VA_VOLTAGE2_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithFlt(0,  new VoltageKey(getSmcSuperIO(), this, 1)));
+		VirtualSMCAPI::addKey(getVoltageSMCKeyForType(readByteMMIOCached(EC::B_NUC_EC_VA_VOLTAGE3_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithFlt(0,  new VoltageKey(getSmcSuperIO(), this, 2)));
+		VirtualSMCAPI::addKey(getVoltageSMCKeyForType(readByteMMIOCached(EC::B_NUC_EC_VA_VOLTAGE4_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithFlt(0,  new VoltageKey(getSmcSuperIO(), this, 3)));
+		VirtualSMCAPI::addKey(getVoltageSMCKeyForType(readByteMMIOCached(EC::B_NUC_EC_VA_VOLTAGE5_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithFlt(0,  new VoltageKey(getSmcSuperIO(), this, 4)));
+		VirtualSMCAPI::addKey(getVoltageSMCKeyForType(readByteMMIOCached(EC::B_NUC_EC_VA_VOLTAGE6_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithFlt(0,  new VoltageKey(getSmcSuperIO(), this, 5)));
 	}
 public:
 	uint8_t getTemperatureCount() override {
@@ -1476,11 +1476,11 @@ public:
 
 	float updateTemperature(uint8_t index) override {
 		switch (index) {
-			case 0: return (float)readBigWordMMIO(EC::B_NUC_EC_VA_TEMP1_U8) / 1000;
-			case 1: return (float)readBigWordMMIO(EC::B_NUC_EC_VA_TEMP2_U8) / 1000;
-			case 2: return (float)readBigWordMMIO(EC::B_NUC_EC_VA_TEMP3_U8) / 1000;
-			case 3: return (float)readBigWordMMIO(EC::B_NUC_EC_VA_TEMP4_U8) / 1000;
-			case 4: return (float)readBigWordMMIO(EC::B_NUC_EC_VA_TEMP5_U8) / 1000;
+			case 0: return readByteMMIO(EC::B_NUC_EC_VA_TEMP1_U8);
+			case 1: return readByteMMIO(EC::B_NUC_EC_VA_TEMP2_U8);
+			case 2: return readByteMMIO(EC::B_NUC_EC_VA_TEMP3_U8);
+			case 3: return readByteMMIO(EC::B_NUC_EC_VA_TEMP4_U8);
+			case 4: return readByteMMIO(EC::B_NUC_EC_VA_TEMP5_U8);
 			default: break;
 		}
 		return temperatureRead(index);
@@ -1488,11 +1488,11 @@ public:
 
 	const char* getTemperatureName(uint8_t index) override {
 		switch (index) {
-			case 0: return getTemperatureNameForType(readBigWordMMIOCached(EC::B_NUC_EC_VA_TEMP1_TYPE_U8));
-			case 1: return getTemperatureNameForType(readBigWordMMIOCached(EC::B_NUC_EC_VA_TEMP2_TYPE_U8));
-			case 2: return getTemperatureNameForType(readBigWordMMIOCached(EC::B_NUC_EC_VA_TEMP3_TYPE_U8));
-			case 3: return getTemperatureNameForType(readBigWordMMIOCached(EC::B_NUC_EC_VA_TEMP4_TYPE_U8));
-			case 4: return getTemperatureNameForType(readBigWordMMIOCached(EC::B_NUC_EC_VA_TEMP5_TYPE_U8));
+			case 0: return getTemperatureNameForType(readByteMMIOCached(EC::B_NUC_EC_VA_TEMP1_TYPE_U8));
+			case 1: return getTemperatureNameForType(readByteMMIOCached(EC::B_NUC_EC_VA_TEMP2_TYPE_U8));
+			case 2: return getTemperatureNameForType(readByteMMIOCached(EC::B_NUC_EC_VA_TEMP3_TYPE_U8));
+			case 3: return getTemperatureNameForType(readByteMMIOCached(EC::B_NUC_EC_VA_TEMP4_TYPE_U8));
+			case 4: return getTemperatureNameForType(readByteMMIOCached(EC::B_NUC_EC_VA_TEMP5_TYPE_U8));
 			default: break;
 		}
 		return nullptr;
@@ -1500,11 +1500,11 @@ public:
 
 protected:
 	void setupTemperatureKeys(VirtualSMCAPI::Plugin &vsmcPlugin) override {
-		VirtualSMCAPI::addKey(getTemperatureSMCKeyForType(readBigWordMMIOCached(EC::B_NUC_EC_VA_TEMP1_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new TemperatureKey(getSmcSuperIO(), this, 0)));
-		VirtualSMCAPI::addKey(getTemperatureSMCKeyForType(readBigWordMMIOCached(EC::B_NUC_EC_VA_TEMP2_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new TemperatureKey(getSmcSuperIO(), this, 1)));
-		VirtualSMCAPI::addKey(getTemperatureSMCKeyForType(readBigWordMMIOCached(EC::B_NUC_EC_VA_TEMP3_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new TemperatureKey(getSmcSuperIO(), this, 2)));
-		VirtualSMCAPI::addKey(getTemperatureSMCKeyForType(readBigWordMMIOCached(EC::B_NUC_EC_VA_TEMP4_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new TemperatureKey(getSmcSuperIO(), this, 3)));
-		VirtualSMCAPI::addKey(getTemperatureSMCKeyForType(readBigWordMMIOCached(EC::B_NUC_EC_VA_TEMP5_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new TemperatureKey(getSmcSuperIO(), this, 4)));
+		VirtualSMCAPI::addKey(getTemperatureSMCKeyForType(readByteMMIOCached(EC::B_NUC_EC_VA_TEMP1_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new TemperatureKey(getSmcSuperIO(), this, 0)));
+		VirtualSMCAPI::addKey(getTemperatureSMCKeyForType(readByteMMIOCached(EC::B_NUC_EC_VA_TEMP2_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new TemperatureKey(getSmcSuperIO(), this, 1)));
+		VirtualSMCAPI::addKey(getTemperatureSMCKeyForType(readByteMMIOCached(EC::B_NUC_EC_VA_TEMP3_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new TemperatureKey(getSmcSuperIO(), this, 2)));
+		VirtualSMCAPI::addKey(getTemperatureSMCKeyForType(readByteMMIOCached(EC::B_NUC_EC_VA_TEMP4_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new TemperatureKey(getSmcSuperIO(), this, 3)));
+		VirtualSMCAPI::addKey(getTemperatureSMCKeyForType(readByteMMIOCached(EC::B_NUC_EC_VA_TEMP5_TYPE_U8)), vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new TemperatureKey(getSmcSuperIO(), this, 4)));
 	}
 
 };
@@ -1591,8 +1591,8 @@ public:
 
 	float updateTemperature(uint8_t index) override {
 		switch (index) {
-			case 0: return readBigWordMMIO(EC::B_NUC_EC_V2_VR_TEMP_U8);
-			case 1: return readBigWordMMIO(EC::B_NUC_EC_V2_MOTHERBOARD_TEMP_U8);
+			case 0: return readByteMMIO(EC::B_NUC_EC_V2_VR_TEMP_U8);
+			case 1: return readByteMMIO(EC::B_NUC_EC_V2_MOTHERBOARD_TEMP_U8);
 			default: break;
 		}
 		return temperatureRead(index);
@@ -2146,11 +2146,11 @@ public:
 
 	float updateTemperature(uint8_t index) override {
 		switch (index) {
-			case 0: return readBigWordMMIO(EC::B_NUC_EC_V4_CPU_TEMP_U8);
-			case 1: return readBigWordMMIO(EC::B_NUC_EC_V4_GPU_TEMP_U8);
-			case 2: return readBigWordMMIO(EC::B_NUC_EC_V4_PCH_TEMP_U8);
-			case 3: return readBigWordMMIO(EC::B_NUC_EC_V4_CPU_VR_TEMP_U8);
-			case 4: return readBigWordMMIO(EC::B_NUC_EC_V4_MOTHERBOARD_TEMP_U8);
+			case 0: return readByteMMIO(EC::B_NUC_EC_V4_CPU_TEMP_U8);
+			case 1: return readByteMMIO(EC::B_NUC_EC_V4_GPU_TEMP_U8);
+			case 2: return readByteMMIO(EC::B_NUC_EC_V4_PCH_TEMP_U8);
+			case 3: return readByteMMIO(EC::B_NUC_EC_V4_CPU_VR_TEMP_U8);
+			case 4: return readByteMMIO(EC::B_NUC_EC_V4_MOTHERBOARD_TEMP_U8);
 			default: break;
 		}
 		return temperatureRead(index);
@@ -2442,11 +2442,11 @@ public:
 
 	float updateTemperature(uint8_t index) override {
 		switch (index) {
-			case 0: return readBigWordMMIO(EC::B_NUC_EC_V6_CPU_TEMP_U8);
-			case 1: return readBigWordMMIO(EC::B_NUC_EC_V6_GPU_TEMP_U8);
-			case 2: return readBigWordMMIO(EC::B_NUC_EC_V6_PCH_TEMP_U8);
-			case 3: return readBigWordMMIO(EC::B_NUC_EC_V6_CPU_VR_TEMP_U8);
-			case 4: return readBigWordMMIO(EC::B_NUC_EC_V6_MOTHERBOARD_TEMP_U8);
+			case 0: return readByteMMIO(EC::B_NUC_EC_V6_CPU_TEMP_U8);
+			case 1: return readByteMMIO(EC::B_NUC_EC_V6_GPU_TEMP_U8);
+			case 2: return readByteMMIO(EC::B_NUC_EC_V6_PCH_TEMP_U8);
+			case 3: return readByteMMIO(EC::B_NUC_EC_V6_CPU_VR_TEMP_U8);
+			case 4: return readByteMMIO(EC::B_NUC_EC_V6_MOTHERBOARD_TEMP_U8);
 			default: break;
 		}
 		return temperatureRead(index);
@@ -2560,10 +2560,10 @@ public:
 
 	float updateTemperature(uint8_t index) override {
 		switch (index) {
-			case 0: return readBigWordMMIO(EC::B_NUC_EC_V1_CPU_TEMP_U8);
-			case 1: return readBigWordMMIO(EC::B_NUC_EC_V1_PCH_TEMP_U8);
-			case 2: return readBigWordMMIO(EC::B_NUC_EC_V1_DIMM_TEMP_U8);
-			case 3: return readBigWordMMIO(EC::B_NUC_EC_V1_HDD_TEMP_U8);
+			case 0: return readByteMMIO(EC::B_NUC_EC_V1_CPU_TEMP_U8);
+			case 1: return readByteMMIO(EC::B_NUC_EC_V1_PCH_TEMP_U8);
+			case 2: return readByteMMIO(EC::B_NUC_EC_V1_DIMM_TEMP_U8);
+			case 3: return readByteMMIO(EC::B_NUC_EC_V1_HDD_TEMP_U8);
 			default: break;
 		}
 		return temperatureRead(index);
@@ -2749,10 +2749,10 @@ public:
 
 	float updateTemperature(uint8_t index) override {
 		switch (index) {
-			case 0: return readBigWordMMIO(EC::B_NUC_EC_V3_CPU_TEMP_U8);
-			case 1: return readBigWordMMIO(EC::B_NUC_EC_V3_PCH_TEMP_U8);
-			case 2: return readBigWordMMIO(EC::B_NUC_EC_V3_MEMORY_TEMP_U8);
-			case 3: return readBigWordMMIO(EC::B_NUC_EC_V3_MOTHERBOARD_TEMP_U8);
+			case 0: return readByteMMIO(EC::B_NUC_EC_V3_CPU_TEMP_U8);
+			case 1: return readByteMMIO(EC::B_NUC_EC_V3_PCH_TEMP_U8);
+			case 2: return readByteMMIO(EC::B_NUC_EC_V3_MEMORY_TEMP_U8);
+			case 3: return readByteMMIO(EC::B_NUC_EC_V3_MOTHERBOARD_TEMP_U8);
 			default: break;
 		}
 		return temperatureRead(index);
@@ -3069,9 +3069,9 @@ public:
 
 	float updateTemperature(uint8_t index) override {
 		switch (index) {
-			case 0: return readBigWordMMIO(EC::B_NUC_EC_V7_DIMM_TEMP_U8);
-			case 1: return readBigWordMMIO(EC::B_NUC_EC_V7_VR_TEMP_U8);
-			case 2: return readBigWordMMIO(EC::B_NUC_EC_V7_MOTHERBOARD_TEMP_U8);
+			case 0: return readByteMMIO(EC::B_NUC_EC_V7_DIMM_TEMP_U8);
+			case 1: return readByteMMIO(EC::B_NUC_EC_V7_VR_TEMP_U8);
+			case 2: return readByteMMIO(EC::B_NUC_EC_V7_MOTHERBOARD_TEMP_U8);
 			default: break;
 		}
 		return temperatureRead(index);
@@ -3178,9 +3178,9 @@ public:
 
 	float updateTemperature(uint8_t index) override {
 		switch (index) {
-			case 0: return readBigWordMMIO(EC::B_NUC_EC_V5_CPU_TEMP_U8);
-			case 1: return readBigWordMMIO(EC::B_NUC_EC_V5_PCH_TEMP_U8);
-			case 2: return readBigWordMMIO(EC::B_NUC_EC_V5_MEMORY_TEMP_U8);
+			case 0: return readByteMMIO(EC::B_NUC_EC_V5_CPU_TEMP_U8);
+			case 1: return readByteMMIO(EC::B_NUC_EC_V5_PCH_TEMP_U8);
+			case 2: return readByteMMIO(EC::B_NUC_EC_V5_MEMORY_TEMP_U8);
 			default: break;
 		}
 		return temperatureRead(index);

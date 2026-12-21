@@ -69,13 +69,13 @@
 				<key>Name</key>
 				<string>TVR</string>
 				<key>ReadValue</key>
-				<string>readBigWordMMIO(EC::B_NUC_EC_V2_VR_TEMP_U8)</string>
+				<string>readByteMMIO(EC::B_NUC_EC_V2_VR_TEMP_U8)</string>
 			</dict>
 			<dict>
 				<key>Name</key>
 				<string>TMLB</string>
 				<key>ReadValue</key>
-				<string>readBigWordMMIO(EC::B_NUC_EC_V2_MOTHERBOARD_TEMP_U8)</string>
+				<string>readByteMMIO(EC::B_NUC_EC_V2_MOTHERBOARD_TEMP_U8)</string>
 			</dict>
 		</array>
 	</dict>

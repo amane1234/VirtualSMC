@@ -50,7 +50,7 @@ protected:
 				detectedDevice->initialize(address, port, sio);
 			} else {
 				delete detectedDevice;
-				return nullptr;
+				detectedDevice = nullptr;
 			}
 		}
 		// done

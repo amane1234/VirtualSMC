@@ -244,7 +244,7 @@ namespace EC {
 		/**
 		 * Cached MMIO read for type fields.
 		 */
-		uint16_t readBigWordMMIOCached(uint32_t addr);
+		uint8_t readByteMMIOCached(uint32_t addr);
 
 		/**
 		 * Decode name from type fields

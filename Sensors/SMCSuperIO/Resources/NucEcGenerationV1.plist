@@ -79,7 +79,7 @@
 				<key>SmcKeyType</key>
 				<string>SmcKeyTypeSp78</string>
 				<key>ReadValue</key>
-				<string>readBigWordMMIO(EC::B_NUC_EC_V1_CPU_TEMP_U8)</string>
+				<string>readByteMMIO(EC::B_NUC_EC_V1_CPU_TEMP_U8)</string>
 			</dict>
 			<dict>
 				<key>Name</key>
@@ -89,7 +89,7 @@
 				<key>SmcKeyType</key>
 				<string>SmcKeyTypeSp78</string>
 				<key>ReadValue</key>
-				<string>readBigWordMMIO(EC::B_NUC_EC_V1_PCH_TEMP_U8)</string>
+				<string>readByteMMIO(EC::B_NUC_EC_V1_PCH_TEMP_U8)</string>
 			</dict>
 			<dict>
 				<key>Name</key>
@@ -99,7 +99,7 @@
 				<key>SmcKeyType</key>
 				<string>SmcKeyTypeSp78</string>
 				<key>ReadValue</key>
-				<string>readBigWordMMIO(EC::B_NUC_EC_V1_DIMM_TEMP_U8)</string>
+				<string>readByteMMIO(EC::B_NUC_EC_V1_DIMM_TEMP_U8)</string>
 			</dict>
 			<dict>
 				<key>Name</key>
@@ -109,7 +109,7 @@
 				<key>SmcKeyType</key>
 				<string>SmcKeyTypeSp78</string>
 				<key>ReadValue</key>
-				<string>readBigWordMMIO(EC::B_NUC_EC_V1_HDD_TEMP_U8)</string>
+				<string>readByteMMIO(EC::B_NUC_EC_V1_HDD_TEMP_U8)</string>
 			</dict>
 		</array>
 	</dict>

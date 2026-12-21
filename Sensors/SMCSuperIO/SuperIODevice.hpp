@@ -22,7 +22,7 @@ protected:
 
 	// Reasonable max values.
 	static constexpr uint8_t MAX_TACHOMETER_COUNT = 10;
-	static constexpr uint8_t MAX_VOLTAGE_COUNT = 10;
+	static constexpr uint8_t MAX_VOLTAGE_COUNT = 23; // NCT6683
 	static constexpr uint8_t MAX_TEMPERATURE_COUNT = 10;
 
 	i386_ioport_t devicePort {0};
@@ -58,6 +58,11 @@ protected:
 	 *  Temperatures
 	 */
 	_Atomic(float) temperatures[MAX_TEMPERATURE_COUNT] = { };
+
+	/**
+	 *  Set when a key write changed the fan targets, see scheduleTargetsUpdate
+	 */
+	_Atomic(bool) targetsPending = false;
 
 	/**
 	 *  Entering ports
@@ -101,7 +106,7 @@ protected:
 	static constexpr SMC_KEY KeyVM0R(size_t i) { return SMC_MAKE_IDENTIFIER('V','M',KeyIndexes[i],'R'); }
 	static constexpr SMC_KEY KeyVD0R(size_t i) { return SMC_MAKE_IDENTIFIER('V','D',KeyIndexes[i],'R'); }
 	static constexpr SMC_KEY KeyV50R(size_t i) { return SMC_MAKE_IDENTIFIER('V','5',KeyIndexes[i],'R'); }
-	static constexpr SMC_KEY KeyVR3R = SMC_MAKE_IDENTIFIER('V','5','3','R');
+	static constexpr SMC_KEY KeyVR3R = SMC_MAKE_IDENTIFIER('V','R','3','R');
 	static constexpr SMC_KEY KeyTC0P(size_t i) { return SMC_MAKE_IDENTIFIER('T','C',KeyIndexes[i],'P'); }
 	static constexpr SMC_KEY KeyTP0P(size_t i) { return SMC_MAKE_IDENTIFIER('T','P',KeyIndexes[i],'P'); }
 	static constexpr SMC_KEY KeyTM0P(size_t i) { return SMC_MAKE_IDENTIFIER('T','M',KeyIndexes[i],'P'); }
@@ -245,6 +250,15 @@ public:
 	void updateIORegistry();
 	
 	virtual void updateTargets() {};
+
+	/**
+	 *  Request updateTargets from the next timer event. Key writes must not access the chip themselves: its
+	 *  address and data ports are shared with the timer, which may be in the middle of a register access.
+	 */
+	void scheduleTargetsUpdate() {
+		atomic_store_explicit(&targetsPending, true, memory_order_release);
+		smcSuperIO->quickReschedule();
+	}
 
 	/**
 	 *  Accessors

@@ -13,6 +13,8 @@
 #include "SuperIODevice.hpp"
 
 void SuperIODevice::update() {
+	if (atomic_exchange_explicit(&targetsPending, false, memory_order_acq_rel))
+		updateTargets();
 	updateTachometers();
 	updateVoltages();
 	updateTemperatures();
@@ -89,7 +91,7 @@ SMC_RESULT ManualKey::update(const SMC_DATA *src) {
 
 	UInt8 val = src[0];
 	device->setManualValue(index, val);
-	device->updateTargets();
+	device->scheduleTargetsUpdate();
 
 	return SmcSuccess;
 }
@@ -104,9 +106,9 @@ SMC_RESULT TargetKey::readAccess() {
 SMC_RESULT TargetKey::update(const SMC_DATA *src) {
 	VirtualSMCValue::update(src);
 
-	auto val = VirtualSMCAPI::decodeIntFp(SmcKeyTypeFpe2, *reinterpret_cast<const uint16_t *>(src));;
+	auto val = VirtualSMCAPI::decodeIntFp(SmcKeyTypeFpe2, *reinterpret_cast<const uint16_t *>(src));
 	device->setTargetValue(index, val);
-	device->updateTargets();
+	device->scheduleTargetsUpdate();
 
 	return SmcSuccess;
 }
