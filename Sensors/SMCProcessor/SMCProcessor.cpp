@@ -140,7 +140,8 @@ void SMCProcessor::staticThreadEntry(thread_call_param_t param0, thread_call_par
 
 	// Each physical core used to wake every TimerTimeoutMs forever, even when nothing read the CPU
 	// sensors. Park the worker while the keys are not read and resume on the next read.
-	bool resumed = false;
+	// Starting out is the same as resuming: without a reading the temperature keys report tjmax.
+	bool resumed = true;
 	while (!atomic_load_explicit(&that->stopWorkers, memory_order_relaxed)) {
 		if (that->workersIdle()) {
 			that->parkWorker();
@@ -181,12 +182,12 @@ void SMCProcessor::resetEnergyBaseline(uint32_t cpu) {
 	if (cpu >= CPUInfo::MaxCpus || cpuTopology.numberToLogical[cpu] != 0)
 		return;
 	auto package = cpuTopology.numberToPackage[cpu];
-	// Under counterLock so timerCallback never sees a half-reset baseline, and with the energy
-	// timestamp restarted so the next power value covers only the time since this reading.
+	// Under counterLock so timerCallback never sees a half-reset baseline, and with the time of the
+	// reading so the next power value covers only the time since it.
 	IOSimpleLockLock(counterLock);
 	for (size_t i = 0; i < Counters::EnergyTotal; i++)
 		counters.energyBefore[package][i] = counters.energyAfter[package][i];
-	timerEnergyLastTime = getCurrentTimeNs();
+	counters.energyTimeBefore[package] = counters.energyTimeAfter[package];
 	IOSimpleLockUnlock(counterLock);
 }
 
@@ -220,14 +221,25 @@ void SMCProcessor::updateCounters(uint32_t cpu) {
 				getBitField<uint32_t>(static_cast<uint32_t>(msr), 22, 16);
 		}
 
-		// Energy counters
-		for (size_t i = 0; i < Counters::EnergyTotal; i++) {
-			if (counters.eventFlags & Counters::energyFlags(i)) {
-				msr = rdmsr64(Counters::energyMsrs(i));
-				counters.energyAfter[package][i] = msr;
-				if (counters.energyBefore[package][i] == 0)
-					counters.energyBefore[package][i] = msr;
+		// Energy counters, stored together with the time they were read at (see timerCallback)
+		if (counters.eventFlags & Counters::PowerAny) {
+			uint64_t energy[Counters::EnergyTotal] {};
+			for (size_t i = 0; i < Counters::EnergyTotal; i++) {
+				if (counters.eventFlags & Counters::energyFlags(i))
+					energy[i] = rdmsr64(Counters::energyMsrs(i));
 			}
+			auto time = getCurrentTimeNs();
+
+			IOSimpleLockLock(counterLock);
+			for (size_t i = 0; i < Counters::EnergyTotal; i++) {
+				counters.energyAfter[package][i] = energy[i];
+				if (counters.energyTimeBefore[package] == 0)
+					counters.energyBefore[package][i] = energy[i];
+			}
+			counters.energyTimeAfter[package] = time;
+			if (counters.energyTimeBefore[package] == 0)
+				counters.energyTimeBefore[package] = time;
+			IOSimpleLockUnlock(counterLock);
 		}
 
 		// Voltage support
@@ -243,14 +255,18 @@ void SMCProcessor::timerCallback() {
 	if (counters.eventFlags) {
 		auto time = getCurrentTimeNs();
 		auto timerDelta = time - timerEventLastTime;
-		auto energyDelta = time - timerEnergyLastTime;
 
 		timerEventLastTime = time;
 
-		// Recalculate real energy values after time
-		if (energyDelta >= MinDeltaForRescheduleNs && (counters.eventFlags & Counters::PowerAny)) {
-			timerEnergyLastTime = time;
+		// Recalculate real energy values after time. The workers read the counters on their own schedule, so
+		// the energy must be divided by the time between their readings and not between the timer triggers:
+		// a trigger may see no new reading or two of them, which showed up as zero or doubled power.
+		if (counters.eventFlags & Counters::PowerAny) {
 			for (size_t i = 0; i < cpuTopology.packageCount; i++) {
+				auto energyDelta = counters.energyTimeAfter[i] - counters.energyTimeBefore[i];
+				if (energyDelta < MinDeltaForRescheduleNs)
+					continue;
+				counters.energyTimeBefore[i] = counters.energyTimeAfter[i];
 				for (size_t j = 0; j < Counters::EnergyTotal; j++) {
 					// RAPL energy status counters are 32 bits wide (bits 63:32 are reserved). Wrapping around
 					// UINT64_MAX turned every counter overflow (every few hours) into an absurd power spike;
@@ -318,7 +334,8 @@ void SMCProcessor::setupKeys(size_t coreOffset) {
 
 	// The following key additions are to be sorted!
 	uint8_t core = 0, pkg = 0, coreInPkg = 0;
-	uint8_t maxCores = min(cpuTopology.totalPhysical(), MaxIndexCount);
+	// Key indexes start at coreOffset, do not run past the last one
+	uint8_t maxCores = min(cpuTopology.totalPhysical(), MaxIndexCount - coreOffset);
 
 	if (counters.eventFlags & Counters::PowerCores) {
 		VirtualSMCAPI::addKey(KeyPC0C, vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp96, new CpEnergyKey(this, Counters::EnergyCoresIdx)));
@@ -387,6 +404,48 @@ IOService *SMCProcessor::probe(IOService *provider, SInt32 *score) {
 	}
 
 	return IOService::probe(provider, score);
+}
+
+size_t SMCProcessor::getCoreOffset() {
+	// Some laptop models start core sensors not with 0, but actually with 1.
+	size_t coreOffset = 0;
+	auto model = BaseDeviceInfo::get().modelIdentifier;
+	auto isdigit = [](auto l) { return l >= '0' && l <= '9'; };
+	if (!strncmp(model, "MacBook", strlen("MacBook"))) {
+		auto rmodel = model + strlen("MacBook");
+
+		if (!strncmp(rmodel, "Air", strlen("Air"))) {
+			// MacBookAir6,1 and above
+			const char *suffix = rmodel + strlen("Air");
+			if (isdigit(suffix[0]) && (isdigit(suffix[1]) || suffix[0] >= '6'))
+				coreOffset = 1;
+		} else if (!strncmp(rmodel, "Pro", strlen("Pro"))) {
+			const char *suffix = rmodel + strlen("Pro");
+			if (isdigit(suffix[0]) && isdigit(suffix[1]) && ((suffix[0] == '1' && suffix[1] >= '3') || suffix[0] > '1')) {
+				// MacBookPro13,1 and above
+				coreOffset = 1;
+			} else {
+				// Select MacBookPro models of previous generations (excluding: 10,2; 11,1; 12,x)
+				const char *matches[] { "8,", "9,", "10,1", "11,2", "11,3", "11,4", "11,5" };
+				for (auto &match : matches) {
+					if (!strncmp(suffix, match, strlen(match))) {
+						coreOffset = 1;
+						break;
+					}
+				}
+			}
+		} else if (isdigit(rmodel[0]) && (isdigit(rmodel[1]) || rmodel[0] >= '8')) {
+			// MacBook8,1 and above
+			coreOffset = 1;
+		}
+	} else if (!strncmp(model, "Macmini", strlen("Macmini"))) {
+		// Macmini8,1 and above
+		const char *suffix = model + strlen("Macmini");
+		if (isdigit(suffix[0]) && suffix[0] >= '8')
+			coreOffset = 1;
+	}
+
+	return coreOffset;
 }
 
 bool SMCProcessor::start(IOService *provider) {
@@ -461,6 +520,10 @@ bool SMCProcessor::start(IOService *provider) {
 
 	DBGLOG("scpu", "read tjmax is %d", counters.tjmax[0]);
 	
+	// The workers only read what setupKeys enables, so it has to come first
+	if (success)
+		setupKeys(getCoreOffset());
+
 	if (success) {
 		for (uint32_t cpu=0; cpu < cpuTopology.totalLogical(); ++cpu) {
 			threadHandles[cpu] = thread_call_allocate(staticThreadEntry, this);
@@ -497,46 +560,6 @@ bool SMCProcessor::start(IOService *provider) {
 		OSSafeReleaseNULL(timerEventSource);
 		return false;
 	}
-
-	// Some laptop models start core sensors not with 0, but actually with 1.
-	size_t coreOffset = 0;
-	auto model = BaseDeviceInfo::get().modelIdentifier;
-	auto isdigit = [](auto l) { return l >= '0' && l <= '9'; };
-	if (!strncmp(model, "MacBook", strlen("MacBook"))) {
-		auto rmodel = model + strlen("MacBook");
-
-		if (!strncmp(rmodel, "Air", strlen("Air"))) {
-			// MacBookAir6,1 and above
-			const char *suffix = rmodel + strlen("Air");
-			if (isdigit(suffix[0]) && (isdigit(suffix[1]) || suffix[0] >= '6'))
-				coreOffset = 1;
-		} else if (!strncmp(rmodel, "Pro", strlen("Pro"))) {
-			const char *suffix = rmodel + strlen("Pro");
-			if (isdigit(suffix[0]) && isdigit(suffix[1]) && ((suffix[0] == '1' && suffix[1] >= '3') || suffix[0] > '1')) {
-				// MacBookPro13,1 and above
-				coreOffset = 1;
-			} else {
-				// Select MacBookPro models of previous generations (excluding: 10,2; 11,1; 12,x)
-				const char *matches[] { "8,", "9,", "10,1", "11,2", "11,3", "11,4", "11,5" };
-				for (auto &match : matches) {
-					if (!strncmp(suffix, match, strlen(match))) {
-						coreOffset = 1;
-						break;
-					}
-				}
-			}
-		} else if (isdigit(rmodel[0]) && (isdigit(rmodel[1]) || rmodel[0] >= '8')) {
-			// MacBook8,1 and above
-			coreOffset = 1;
-		}
-	} else if (!strncmp(model, "Macmini", strlen("Macmini"))) {
-		// Macmini8,1 and above
-		const char *suffix = model + strlen("Macmini");
-		if (isdigit(suffix[0]) && suffix[0] >= '8')
-			coreOffset = 1;
-	}
-
-	setupKeys(coreOffset);
 
 	timerEventSource->setTimeoutMS(TimerTimeoutMs * 2);
 

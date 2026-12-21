@@ -143,6 +143,12 @@ class EXPORT SMCProcessor : public IOService {
 		uint64_t energyAfter[CPUInfo::MaxCpus][EnergyTotal] {};
 		float power[CPUInfo::MaxCpus][EnergyTotal] {};
 
+		/**
+		 *  Time in nanoseconds when energyBefore and energyAfter were read
+		 */
+		uint64_t energyTimeBefore[CPUInfo::MaxCpus] {};
+		uint64_t energyTimeAfter[CPUInfo::MaxCpus] {};
+
 		constexpr static uint16_t energyMsrs(size_t i) {
 			uint16_t msrs[EnergyTotal] {
 				MSR_PKG_ENERGY_STATUS,
@@ -198,11 +204,6 @@ class EXPORT SMCProcessor : public IOService {
 	 *  Last timer trigger timestamp in nanoseconds
 	 */
 	uint64_t timerEventLastTime {0};
-
-	/**
-	 *  Last energy calculation timestamp in nanoseconds
-	 */
-	uint64_t timerEnergyLastTime {0};
 
 	/**
 	 *  Read CPU generation
@@ -333,6 +334,11 @@ class EXPORT SMCProcessor : public IOService {
 	 *  @param coreOffset  Index of SMC key for the first core
 	 */
 	void setupKeys(size_t coreOffset);
+
+	/**
+	 *  Get the index of the first core temperature key, which depends on the Mac model
+	 */
+	static size_t getCoreOffset();
 
 public:
 	/**
