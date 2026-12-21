@@ -248,8 +248,9 @@ static uint8_t *convertUpdate(char *buf, size_t *sz, char revrecover[64]) {
 						uint8_t *newbuf = realloc(bin, addr + extra);
 						if (newbuf) {
 							bin = newbuf;
+							// Everything new, including a gap before addr, but not what was already written
+							memset(&bin[cursz], 0xFF, addr + extra - cursz);
 							cursz = addr + extra;
-							memset(&bin[addr], 0xFF, extra);
 						} else {
 							fprintf(stderr, "Failed to allocate %zu bytes for smc conversion\n", addr + extra);
 							free(bin);
@@ -496,7 +497,7 @@ static int smc_dump_keys(void) {
 			if (has_const)
 				printf("Const attribute is exposed, your SMC implementation is broken!\n");
 
-
+			IOServiceClose(con);
 			return 0;
 		} else {
 			fprintf(stderr, "Unable to obtain smc key amount %02X\n", result);
@@ -613,6 +614,16 @@ static bool key_type_valid[256] = {
 	/* F0 */ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 };
 
+static bool is_valid_descr(const KeyDescr *descr) {
+	// char is signed, and the bytes come from the file
+	const uint8_t *key = (const uint8_t *)descr->key;
+	const uint8_t *type = (const uint8_t *)descr->type;
+
+	return key_type_valid[key[0]] && key_type_valid[key[1]] && key_type_valid[key[2]] && key_type_valid[key[3]] &&
+	       key_type_valid[type[0]] && key_type_valid[type[1]] && key_type_valid[type[2]] &&
+	       (key_type_valid[type[3]] || type[3] == '\0') && descr->zero == 0;
+}
+
 int main(int argc, const char *argv[]) {
 	if (argc < 2) {
 		fprintf(stderr,
@@ -707,10 +718,8 @@ int main(int argc, const char *argv[]) {
 	if (flasher) {
 		for (size_t i = sizeof(KeyInfo); smcoff == 0 && i + sizeof(KeyDescr)*3 < sz; i++) {
 			KeyDescr *descr = (KeyDescr *)&buf[i];
-			for (size_t j = 0; j < 3; j++) {
-				bool valid = key_type_valid[descr->key[0]] && key_type_valid[descr->key[1]] && key_type_valid[descr->key[2]] && key_type_valid[descr->key[3]] &&
-				             key_type_valid[descr->type[0]] && key_type_valid[descr->type[1]] && key_type_valid[descr->type[2]] &&
-				             (key_type_valid[descr->type[3]] || descr->type[3] == '\0') && descr->zero == 0;
+			for (size_t j = 0; j < 3; j++, descr++) {
+				bool valid = is_valid_descr(descr);
 				if (!valid)
 					break;
 				else if (j == 2)
@@ -726,9 +735,7 @@ int main(int argc, const char *argv[]) {
 			bool valid = true;
 			KeyDescr *descr = (KeyDescr *)&buf[smcoff + sizeof(KeyInfo)];
 			while (valid && (uint8_t *)&descr[1] < &buf[sz]) {
-				valid = key_type_valid[descr->key[0]] && key_type_valid[descr->key[1]] && key_type_valid[descr->key[2]] && key_type_valid[descr->key[3]] &&
-					    key_type_valid[descr->type[0]] && key_type_valid[descr->type[1]] && key_type_valid[descr->type[2]] &&
-				        (key_type_valid[descr->type[3]] || descr->type[3] == '\0') && descr->zero == 0;
+				valid = is_valid_descr(descr);
 				if (valid) {
 					info->pubnum++;
 					descr++;
@@ -752,7 +759,7 @@ int main(int argc, const char *argv[]) {
 	}
 	
 	size_t total = info->pubnum * sizeof(KeyDescr) + info->privnum * sizeof(KeyDescr);
-	if (sz - smcoff < total) {
+	if (sz - smcoff - sizeof(KeyInfo) < total) {
 		fprintf(stderr, "Unable to parse smc key table in %s\n", argv[1]);
 		free(buf);
 		return -1;

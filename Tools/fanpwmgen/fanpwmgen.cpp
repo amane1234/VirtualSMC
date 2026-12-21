@@ -37,14 +37,14 @@ void usage(char *prog) {
   printf("Usage:\n");
   printf("%s [options]\n", prog);
   printf("    -f <num>   : the fan number to use\n");
-  printf("    -s <steps> : number of steps to use when generating curve, default 16 and max 256\n");
+  printf("    -s <steps> : number of steps to use when generating curve, default 15 and max 255, must divide 255\n");
   printf("    -t <time>  : time to wait before going to next step, default 2 seconds\n");
   printf("    -h         : help\n");
   printf("\n");
 }
 
 void setManual(int fan, bool manual) {
-	SMCVal_t val;
+	SMCVal_t val {};
 	bool result;
 
 	snprintf(val.key, 5, "F%xMd", fan);
@@ -58,7 +58,7 @@ void setManual(int fan, bool manual) {
 }
 
 void setRpm(int fan, uint16_t rpm) {
-	SMCVal_t val;
+	SMCVal_t val {};
 	bool result;
 
 	snprintf(val.key, 5, "F%xTg", fan);
@@ -146,10 +146,12 @@ int main(int argc, char *argv[]) {
 
 		return 1;
 	}
+	// max 10 chars for each section, both 0 and 255 are included
+	const size_t bufSize = (steps + 1) * 10 + 1;
 	// calloc (not malloc) so g_fanpwm starts as an empty C string: the loop below
 	// appends via strlen(g_fanpwm), which is undefined on unwritten, uninitialized
 	// malloc'd memory.
-	g_fanpwm = (char*)calloc(1, (steps * 10) + 1); // max 10 chars for each section
+	g_fanpwm = (char*)calloc(1, bufSize);
 	if (!g_fanpwm) {
 		printf("failed to allocate fan pwm buffer\n");
 		return 1;
@@ -193,7 +195,7 @@ int main(int argc, char *argv[]) {
 			rpm = rpm2;
 
 		printf("rpm %d\n", rpm);
-		snprintf(g_fanpwm + strlen(g_fanpwm), (steps * 10) + 1 - strlen(g_fanpwm), "%d,%d|", rpm, i);
+		snprintf(g_fanpwm + strlen(g_fanpwm), bufSize - strlen(g_fanpwm), "%d,%d|", rpm, i);
 	}
 	setManual(g_fan, false);
 	SMCClose();

@@ -20,7 +20,7 @@ VirtualSMC fan#-pwm generation tool
 Usage:
 ./fanpwmgen [options]
     -f <num>   : the fan number to use
-    -s <steps> : number of steps to use when generating curve, default 16 and max 256
+    -s <steps> : number of steps to use when generating curve, default 15 and max 255, must divide 255
     -t <time>  : time to wait before going to next step, default 2 seconds
     -h         : help
 ```

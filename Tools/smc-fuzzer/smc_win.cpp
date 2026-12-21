@@ -1,4 +1,4 @@
-#include <Windows.h>
+#include <windows.h>
 
 #include "smc.h"
 
@@ -22,6 +22,26 @@ static_assert(sizeof(KeyInfo) == 12, "");
 
 HANDLE macHal {INVALID_HANDLE_VALUE};
 
+uint32_t _strtoul(const char *str, int size, int base) {
+    // Big endian bytes to a number, base makes no difference to them (see smc_mac.cpp)
+    (void)base;
+    uint32_t total = 0;
+
+    for (int i = 0; i < size; i++)
+        total += (uint32_t)(uint8_t)str[i] << ((size - 1 - i) * 8);
+
+    return total;
+}
+
+uint32_t SMCReadIndexCount(void) {
+    SMCVal_t val {};
+
+    if (!SMCReadKey("#KEY", &val))
+        return 0;
+
+    return _strtoul(val.bytes, 4, 16);
+}
+
 bool SMCOpen() {
     macHal = CreateFile("\\\\.\\MacHALDriver", GENERIC_READ, 0, nullptr, OPEN_EXISTING,
         FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -44,7 +64,7 @@ static uint32_t lenFromType(SMCVal_t& val) {
         !strcmp(val.dataType, DATATYPE_SINT8))
         return 1;
     if (!strcmp(val.dataType, DATATYPE_UINT16) ||
-        !strcmp(val.dataType, DATATYPE_SINT8) ||
+        !strcmp(val.dataType, DATATYPE_SINT16) ||
         !strcmp(val.dataType, DATATYPE_FPE2) ||
         !strncmp(val.dataType, "sp", 2))
         return 2;

@@ -20,6 +20,7 @@
  */
 
 #include <algorithm>
+#include <cctype>
 
 #include "smc.h"
 
@@ -30,7 +31,8 @@ float fpe2ToFlt(char *str, int size) {
   if (size != 2)
     return 0;
 
-  return _OSSwapInt16(*(uint16_t*)str) >> (16U - 0xe);
+  uint16_t value = ((uint8_t)str[0] << 8) | (uint8_t)str[1];
+  return value >> (16U - 0xe);
 }
 
 void printFPE2(SMCVal_t val) {
@@ -54,12 +56,13 @@ void printUInt(SMCVal_t val) {
 }
 
 /* VirtualSMCSDK/kern_vsmcapi.hpp */
-static uint32_t getSpIntegral(const char* name) {
-  uint32_t ret = 0;
-  if (name && strlen(name) >= 3)
-    ret = _strtoul(&name[2], static_cast<int>(strlen(name) - 3), 16);
+static int getSpIntegral(const char* name) {
+  // The third character is the amount of integral bits in hex, e.g. 7 for sp78
+  if (!name || strlen(name) < 3 || !isxdigit(static_cast<unsigned char>(name[2])))
+    return -1;
 
-  return ret / 16;
+  char digit[2] = {name[2], '\0'};
+  return static_cast<int>(strtoul(digit, nullptr, 16));
 }
 
 template <typename T>
@@ -68,13 +71,13 @@ constexpr T getBit(T n) {
 }
 
 void printSp(SMCVal_t val) {
-  uint32_t integral = getSpIntegral(val.dataType);
-  if (integral == 0)
+  int integral = getSpIntegral(val.dataType);
+  if (integral < 0)
     return;
   uint16_t value = ((uint8_t)val.bytes[0] << 8u) | (uint8_t)val.bytes[1];
 
-  double ret = (value & 0x7FFF) / static_cast<double>(getBit<uint16_t>(15 - integral));
-  ret = (value & 0x8000) ? -ret : ret;
+  // Two's complement
+  double ret = static_cast<int16_t>(value) / static_cast<double>(getBit<uint16_t>(15 - integral));
   printf("%f ", ret);
 }
 
@@ -122,7 +125,7 @@ bool SMCPrintAll(const std::vector<std::string> &keys) {
 }
 
 bool SMCCast(const char spell[33]) {
-  SMCVal_t val;
+  SMCVal_t val {};
   snprintf(val.key, 5, "KPPW");
   val.dataSize = (uint32_t)strlen(spell);
   snprintf(val.dataType, 5, "ch8*");
@@ -137,10 +140,11 @@ bool SMCCast(const char spell[33]) {
           (unsigned int)val.dataSize,
           result);
 
-  SMCVal_t result_val;
+  SMCVal_t result_val {};
   result = SMCReadKey("KPST", &result_val);
   if (!result) {
     fprintf(stderr, "Could not read KPST value: %d\n", result);
+    return false;
   }
 
   uint8_t response = result_val.bytes[0];
@@ -167,7 +171,7 @@ bool SMCCompare(const std::vector<std::string> &keys) {
         key[2] = k + iii;
         for (size_t iiii = 0; iiii < max; iiii++) {
           key[3] = k + iiii;
-          SMCVal_t val;
+          SMCVal_t val {};
 
           bool result = SMCReadKey(key, &val);
           if (result && val.dataSize > 0) {
@@ -187,7 +191,7 @@ bool SMCCompare(const std::vector<std::string> &keys) {
 
 bool SMCPrintFans(void) {
   bool result;
-  SMCVal_t val;
+  SMCVal_t val {};
   UInt32Char_t key;
   int totalFans, i;
 
@@ -200,21 +204,21 @@ bool SMCPrintFans(void) {
 
   for (i = 0; i < totalFans; i++) {
     printf("\nFan #%d:\n", i);
-    snprintf(key, 5, "F%dAc", i);
+    snprintf(key, 5, "F%XAc", i);
     SMCReadKey(key, &val);
     printf("    Actual speed : %.0f Key[%s]\n",
            fpe2ToFlt(val.bytes, val.dataSize),
            key);
-    snprintf(key, 5, "F%dMn", i);
+    snprintf(key, 5, "F%XMn", i);
     SMCReadKey(key, &val);
     printf("    Minimum speed: %.0f\n", fpe2ToFlt(val.bytes, val.dataSize));
-    snprintf(key, 5, "F%dMx", i);
+    snprintf(key, 5, "F%XMx", i);
     SMCReadKey(key, &val);
     printf("    Maximum speed: %.0f\n", fpe2ToFlt(val.bytes, val.dataSize));
-    snprintf(key, 5, "F%dSf", i);
+    snprintf(key, 5, "F%XSf", i);
     SMCReadKey(key, &val);
     printf("    Safe speed   : %.0f\n", fpe2ToFlt(val.bytes, val.dataSize));
-    snprintf(key, 5, "F%xTg", i);
+    snprintf(key, 5, "F%XTg", i);
     SMCReadKey(key, &val);
     printf("    Target speed : %.0f\n", fpe2ToFlt(val.bytes, val.dataSize));
     SMCReadKey("FS! ", &val);
@@ -228,8 +232,9 @@ bool SMCPrintFans(void) {
 }
 
 void SMCDetectChange(char value, SMCVal_t write) {
-  SMCVal_t before, after;
-  SMCReadKey(write.key, &before);
+  SMCVal_t before {}, after {};
+  if (!SMCReadKey(write.key, &before))
+    return;
   if (before.dataSize == 1 && before.bytes[0] == write.bytes[0]) {
     write.bytes[0] = before.bytes[0] + 1U;
   }
@@ -246,7 +251,7 @@ void SMCDetectChange(char value, SMCVal_t write) {
     value_changed = true;
   } else {
     for (size_t i = 0; i < before.dataSize; i++) {
-      if (before.bytes[0] != after.bytes[0]) {
+      if (before.bytes[i] != after.bytes[i]) {
         value_changed = true;
         break;
       }
@@ -273,6 +278,8 @@ bool SMCFuzz(SMCVal_t val, bool fixed_key, bool fixed_val) {
     val.key[0] = 0;
     fprintf(stderr, "Fuzzing using a fixed value: ");
     printVal(val);
+    memcpy(write.bytes, val.bytes, sizeof(write.bytes));
+    write.dataSize = val.dataSize;
   } else {
     // If not using a fixed value or fixed value the choosen value
     // for fuzzing all keys is 0x01.
@@ -285,7 +292,7 @@ bool SMCFuzz(SMCVal_t val, bool fixed_key, bool fixed_val) {
   if (fixed_key) {
     fprintf(stderr, "Fuzzing using a fixed key: %s\n", val.key);
     memcpy(write.key, val.key, sizeof(val.key));
-    for (size_t i = 0; i < 0xFF; i++) {
+    for (size_t i = 0; i <= 0xFF; i++) {
       write.bytes[0] = i;
       SMCDetectChange(i, write);
     }
@@ -294,7 +301,7 @@ bool SMCFuzz(SMCVal_t val, bool fixed_key, bool fixed_val) {
   }
 
   // Iterate each key using the fixed or choosen value.
-  char og = val.bytes[0];
+  char og = write.bytes[0];
   char k = 33;
   size_t max = 125 - 33;
   for (size_t i = 0; i < max; i++) {

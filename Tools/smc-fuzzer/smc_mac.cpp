@@ -15,15 +15,13 @@
 io_connect_t kIOConnection;
 
 uint32_t _strtoul(const char *str, int size, int base) {
+  // Big endian bytes to a number. They must not be sign extended, and base makes no difference to them.
+  (void)base;
   uint32_t total = 0;
   int i;
 
-  for (i = 0; i < size; i++) {
-	if (base == 16)
-	  total += str[i] << ((size - 1 - i) * 8);
-	else
-	  total += (unsigned char)(str[i] << ((size - 1 - i) * 8));
-  }
+  for (i = 0; i < size; i++)
+	total += (uint32_t)(uint8_t)str[i] << ((size - 1 - i) * 8);
   return total;
 }
 
@@ -60,15 +58,16 @@ kern_return_t SMCCall(uint32_t selector,
 
 uint32_t SMCReadIndexCount(void) {
   SMCVal_t val;
-  int num = 0;
+  uint32_t num = 0;
 
-  SMCReadKey("#KEY", &val);
-  num = ((int)val.bytes[2] << 8) + ((unsigned)val.bytes[3] & 0xff);
+  if (!SMCReadKey("#KEY", &val))
+	return 0;
+  num = _strtoul(val.bytes, 4, 16);
   printf("Num: b0=%x b1=%x b2=%x b3=%x size=%u\n",
-		 val.bytes[0],
-		 val.bytes[1],
-		 val.bytes[2],
-		 val.bytes[3],
+		 (uint8_t)val.bytes[0],
+		 (uint8_t)val.bytes[1],
+		 (uint8_t)val.bytes[2],
+		 (uint8_t)val.bytes[3],
 		 (unsigned int)val.dataSize);
   return num;
 }
@@ -153,6 +152,10 @@ bool SMCReadKey(const std::string &key, SMCVal_t *val) {
   if (result != kIOReturnSuccess)
     return false;
 
+  // The call itself succeeds for missing keys, the SMC error is in the structure
+  if (outputStructure.result != 0)
+    return false;
+
   // keyInfo.dataSize comes straight from the kernel driver's response and is not
   // validated by the driver against the fixed 32-byte SMCBytes_t; callers (printSInt,
   // printUInt, printBytesHex, ...) index val->bytes[0..dataSize) directly, so clamp
@@ -202,5 +205,6 @@ bool SMCWriteKey(SMCVal_t& writeVal) {
     return false;
   }
 
-  return result == kIOReturnSuccess;
+  // The call itself succeeds for read-only keys, the SMC error is in the structure
+  return outputStructure.result == 0;
 }
