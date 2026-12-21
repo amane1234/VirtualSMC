@@ -108,8 +108,9 @@ SMC_RESULT B0TF::readAccess() {
 	uint16_t *ptr = reinterpret_cast<uint16_t *>(data);
 	IOSimpleLockLock(BatteryManager::getShared()->stateLock);
 	auto state = BatteryManager::getShared()->state.btInfo[index].state.state & ACPIBattery::BSTStateMask;
+	auto timeToFull = BatteryManager::getShared()->state.btInfo[index].state.timeToFull;
 	if (state == ACPIBattery::BSTCharging)
-		*ptr = OSSwapHostToBigInt16(BatteryManager::getShared()->state.btInfo[index].state.timeToFull);
+		*ptr = OSSwapHostToBigInt16(timeToFull > UINT16_MAX ? UINT16_MAX : timeToFull);
 	else
 		*ptr = 0xffff;
 	IOSimpleLockUnlock(BatteryManager::getShared()->stateLock);

@@ -65,17 +65,6 @@ bool SMCSMBusController::start(IOService *provider) {
 		return false;
 	}
 	
-	if (!IOSMBusController::start(provider)) {
-		SYSLOG("smcbus", "parent start failed");
-		OSSafeReleaseNULL(workLoop);
-		OSSafeReleaseNULL(requestQueue);
-		return false;
-	}
-
-	setProperty("IOSMBusSmartBatteryManager", kOSBooleanTrue);
-	setProperty("_SBS", 1, 32);
-	registerService();
-
 	timer = IOTimerEventSource::timerEventSource(this,
 	[](OSObject *owner, IOTimerEventSource *) {
 		auto ctrl = OSDynamicCast(SMCSMBusController, owner);
@@ -86,15 +75,27 @@ bool SMCSMBusController::start(IOService *provider) {
 		}
 	});
 
-	if (timer) {
-		// Armed by startRequest() when a request is queued
-		getWorkLoop()->addEventSource(timer);
-	} else {
+	// Armed by startRequest() when a request is queued, which may happen as soon as the parent starts
+	if (!timer || workLoop->addEventSource(timer) != kIOReturnSuccess) {
 		SYSLOG("smcbus", "failed to allocate normal timer event");
+		OSSafeReleaseNULL(timer);
 		OSSafeReleaseNULL(workLoop);
 		OSSafeReleaseNULL(requestQueue);
 		return false;
 	}
+
+	if (!IOSMBusController::start(provider)) {
+		SYSLOG("smcbus", "parent start failed");
+		workLoop->removeEventSource(timer);
+		OSSafeReleaseNULL(timer);
+		OSSafeReleaseNULL(workLoop);
+		OSSafeReleaseNULL(requestQueue);
+		return false;
+	}
+
+	setProperty("IOSMBusSmartBatteryManager", kOSBooleanTrue);
+	setProperty("_SBS", 1, 32);
+	registerService();
 
 	BatteryManager::getShared()->start();
 	
@@ -168,7 +169,10 @@ IOSMBusStatus SMCSMBusController::startRequest(IOSMBusRequest *request) {
 
 			switch (transaction->command) {
 				case kBBatteryStatusCmd: {
-					setReceiveData(transaction, BatteryManager::getShared()->calculateBatteryStatus(0));
+					IOSimpleLockLock(BatteryManager::getShared()->stateLock);
+					auto value = BatteryManager::getShared()->calculateBatteryStatus(0);
+					IOSimpleLockUnlock(BatteryManager::getShared()->stateLock);
+					setReceiveData(transaction, value);
 					break;
 				}
 				case kBManufacturerAccessCmd: {
@@ -214,14 +218,14 @@ IOSMBusStatus SMCSMBusController::startRequest(IOSMBusRequest *request) {
 					IOSimpleLockLock(BatteryManager::getShared()->stateLock);
 					auto value = BatteryManager::getShared()->state.btInfo[0].state.runTimeToEmpty;
 					IOSimpleLockUnlock(BatteryManager::getShared()->stateLock);
-					setReceiveData(transaction, value);
+					setReceiveData(transaction, value > UINT16_MAX ? UINT16_MAX : value);
 					break;
 				}
 				case kBAverageTimeToEmptyCmd: {
 					IOSimpleLockLock(BatteryManager::getShared()->stateLock);
 					auto value = BatteryManager::getShared()->state.btInfo[0].state.averageTimeToEmpty;
 					IOSimpleLockUnlock(BatteryManager::getShared()->stateLock);
-					setReceiveData(transaction, value);
+					setReceiveData(transaction, value > UINT16_MAX ? UINT16_MAX : value);
 					break;
 				}
 				case kBVoltageCmd: {
@@ -256,7 +260,7 @@ IOSMBusStatus SMCSMBusController::startRequest(IOSMBusRequest *request) {
 					IOSimpleLockLock(BatteryManager::getShared()->stateLock);
 					auto value = BatteryManager::getShared()->state.btInfo[0].state.timeToFull;
 					IOSimpleLockUnlock(BatteryManager::getShared()->stateLock);
-					setReceiveData(transaction, value);
+					setReceiveData(transaction, value > UINT16_MAX ? UINT16_MAX : value);
 					break;
 				}
 				case kBRemainingCapacityCmd: {

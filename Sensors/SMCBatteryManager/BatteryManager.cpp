@@ -66,11 +66,13 @@ void BatteryManager::checkDevices() {
 	bool batteriesConnected = false;
 	bool batteriesConnection[BatteryManagerState::MaxBatteriesSupported] {};
 	bool calculatedACAdapterConnection[BatteryManagerState::MaxBatteriesSupported] {};
+	bool allAverageRates = true;
 
 	for (uint32_t i = 0; i < batteriesCount; i++) {
 		batteriesConnected |= batteriesConnection[i] = batteries[i].updateStaticStatus(&calculatedACAdapterConnection[i]);
-		quickPollDisabled &= batteries[i].averageRateAvailable;
+		allAverageRates = allAverageRates && batteries[i].averageRateAvailable;
 	}
+	quickPollDisabled = allAverageRates;
 
 	bool externalPowerConnected = false;
 	for (uint32_t i = 0; i < adapterCount; i++)
@@ -82,7 +84,9 @@ void BatteryManager::checkDevices() {
 		for (uint32_t i = 0; i < batteriesCount; i++) {
 			if (batteriesConnection[i]) {
 				auto poll = atomic_load_explicit(&quickPoll, memory_order_acquire);
-				batteriesAreFull = batteriesAreFull && batteries[i].updateRealTimeStatus(poll > 0);
+				// Every battery has to be refreshed, even when an earlier one is known not to be full
+				bool full = batteries[i].updateRealTimeStatus(poll > 0);
+				batteriesAreFull = batteriesAreFull && full;
 			}
 			if (!adapterCount && !externalPowerConnected)
 				externalPowerConnected |= calculatedACAdapterConnection[i];
@@ -263,6 +267,8 @@ void BatteryManager::sleep() {
 
 bool BatteryManager::probe() {
 	bool success = true;
+	IONotifier *staleNotifiers[BatteryManagerState::MaxBatteriesSupported + BatteryManagerState::MaxAcAdaptersSupported] {};
+	size_t staleNotifiersCount = 0;
 
 	IOLockLock(mainLock);
 	if (!workloop) {
@@ -325,9 +331,26 @@ bool BatteryManager::probe() {
 		if (!success) {
 			OSSafeReleaseNULL(workloop);
 			OSSafeReleaseNULL(timerEventSource);
+
+			// The next probe registers for the notifications again
+			for (auto &notifier : batteryNotifiers) {
+				if (notifier)
+					staleNotifiers[staleNotifiersCount++] = notifier;
+				notifier = nullptr;
+			}
+			for (auto &notifier : adapterNotifiers) {
+				if (notifier)
+					staleNotifiers[staleNotifiersCount++] = notifier;
+				notifier = nullptr;
+			}
+			batteriesCount = adapterCount = 0;
 		}
 	}
 	IOLockUnlock(mainLock);
+
+	// remove() waits for a running acpiNotification, which takes mainLock
+	for (size_t i = 0; i < staleNotifiersCount; i++)
+		staleNotifiers[i]->remove();
 
 	return success;
 }

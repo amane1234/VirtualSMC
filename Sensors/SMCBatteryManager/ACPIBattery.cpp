@@ -94,7 +94,7 @@ bool ACPIBattery::getBatteryInfo(BatteryInfo &bi, bool extended) {
 			if (extra) {
 				res = getNumberFromArray(extra, BISConfig);
 				if (res != BatteryInfo::ValueUnknown)
-					supplementConfig = res;
+					supplementConfig = static_cast<int32_t>(res & INT32_MAX); // negative means not read yet
 				if (supplementConfig > 0) {
 					if (supplementConfig & (1U << BISManufactureDate)) {
 						res = getNumberFromArray(extra, BISManufactureDate);
@@ -250,6 +250,7 @@ bool ACPIBattery::updateRealTimeStatus(bool quickPoll) {
 					} else {
 						SYSLOG("acpib", "invalid supplement info for ChargeLevel (%u)", res);
 						supplementConfig &= ~(1U << BSSChargeLevel);
+						st.chargeLevel = 0; // let BRSC calculate it again
 					}
 				}
 				if (supplementConfig & (1U << BSSAverageRate)) {
@@ -260,6 +261,7 @@ bool ACPIBattery::updateRealTimeStatus(bool quickPoll) {
 					} else {
 						SYSLOG("acpib", "invalid supplement info for AverageRate (%d)", res);
 						supplementConfig &= ~(1U << BSSAverageRate);
+						averageRateAvailable = false;
 					}
 				}
 				if (supplementConfig & (1U << BSSChargingCurrent)) {
@@ -287,6 +289,9 @@ bool ACPIBattery::updateRealTimeStatus(bool quickPoll) {
 		OSSafeReleaseNULL(supplement);
 	}
 
+	// supplementConfig is negative until the supplement info was read, which must not look like all bits set
+	const uint32_t supplementBits = supplementConfig > 0 ? static_cast<uint32_t>(supplementConfig) : 0;
+
 	st.state = getNumberFromArray(status, BSTState);
 	st.presentRate = getNumberFromArray(status, BSTPresentRate);
 	// With a present rate from _BST, quick polling only refreshes values that the ACPI notification
@@ -307,6 +312,8 @@ bool ACPIBattery::updateRealTimeStatus(bool quickPoll) {
 		st.remainingCapacity = toMAh(st.remainingCapacity);
 	}
 
+	const bool remainingCapacityKnown = st.remainingCapacity != 0 && st.remainingCapacity <= BatteryInfo::ValueMax;
+
 	// Sometimes this value can be either reported incorrectly or miscalculated
 	// and exceed the actual capacity. Simply workaround it by capping the value.
 	// REF: https://github.com/acidanthera/bugtracker/issues/565
@@ -314,13 +321,16 @@ bool ACPIBattery::updateRealTimeStatus(bool quickPoll) {
 		st.remainingCapacity = st.lastFullChargeCapacity;
 
 	// Average rate calculation
-	if (supplementConfig & (1U << BSSAverageRate)) {
+	if (supplementBits & (1U << BSSAverageRate)) {
 		st.averageRate = st.signedAverageRateHW < 0 ? -st.signedAverageRateHW : st.signedAverageRateHW;
 	} else {
 		if (!st.presentRate || (st.presentRate == BatteryInfo::ValueUnknown)) {
-			auto delta = (st.remainingCapacity > st.lastRemainingCapacity ?
-						  st.remainingCapacity - st.lastRemainingCapacity :
-						  st.lastRemainingCapacity - st.remainingCapacity);
+			// Without two known readings the difference is the whole capacity and not a rate
+			uint32_t delta = 0;
+			if (remainingCapacityKnown && st.lastRemainingCapacity != 0)
+				delta = (st.remainingCapacity > st.lastRemainingCapacity ?
+						 st.remainingCapacity - st.lastRemainingCapacity :
+						 st.lastRemainingCapacity - st.remainingCapacity);
 			uint32_t interval = quickPoll ? 3600 / (QuickPollInterval / 1000) : 3600 / (NormalPollInterval / 1000);
 			st.presentRate = delta * interval;
 		}
@@ -346,7 +356,7 @@ bool ACPIBattery::updateRealTimeStatus(bool quickPoll) {
 		// Invalid or zero capacity is not allowed and will lead to boot failure, hack 1 here.
 		st.remainingCapacity = st.averageTimeToEmpty = st.runTimeToEmpty = 1;
 	} else {
-		if (supplementConfig & (1U << BSSTimeToEmpty))
+		if (supplementBits & (1U << BSSTimeToEmpty))
 			st.averageTimeToEmpty = st.averageTimeToEmptyHW;
 		else
 			st.averageTimeToEmpty = st.averageRate ? 60 * st.remainingCapacity / st.averageRate : 60 * st.remainingCapacity;
@@ -394,7 +404,7 @@ bool ACPIBattery::updateRealTimeStatus(bool quickPoll) {
 			DBGLOG("acpib", "battery %d charging", id);
 			st.calculatedACAdapterConnected = true;
 			st.batteryIsFull = false;
-			if (supplementConfig & (1U << BSSTimeToFull)) {
+			if (supplementBits & (1U << BSSTimeToFull)) {
 				st.timeToFull = st.timeToFullHW;
 			} else {
 				int diff = st.remainingCapacity < st.lastFullChargeCapacity ? st.lastFullChargeCapacity - st.remainingCapacity : 0;
@@ -414,7 +424,7 @@ bool ACPIBattery::updateRealTimeStatus(bool quickPoll) {
 		}
 	}
 
-	st.lastRemainingCapacity = st.remainingCapacity;
+	st.lastRemainingCapacity = remainingCapacityKnown ? st.remainingCapacity : 0;
 
 	// bool warning  = st.remainingCapacity <= st.designCapacityWarning || st.runTimeToEmpty < 10;
 	bool critical = st.remainingCapacity <= st.designCapacityLow || st.runTimeToEmpty < 5;
@@ -460,16 +470,40 @@ bool ACPIBattery::updateStaticStatus(bool *calculatedACAdapterConnection) {
 			// Disconnected, reset the state
 			*batteryInfo = BatteryInfo{};
 			IOSimpleLockUnlock(batteryInfoLock);
+			// The next battery may be a different one, read its supplement info again
+			supplementConfig = -1;
+			averageRateAvailable = false;
 			if (calculatedACAdapterConnection)
 				*calculatedACAdapterConnection = false;
 			DBGLOG("acpib", "battery %d disconnected", id);
 		} else {
 			// Connected, most expensive
+			BatteryInfo old = *batteryInfo;
 			IOSimpleLockUnlock(batteryInfoLock);
+
+			// Supplement info is only read once per battery, so it has to survive the refresh
+			auto keepSupplement = [this, &old](BatteryInfo &info) {
+				if (supplementConfig >= 0) {
+					info.manufactureDate = old.manufactureDate;
+					info.batteryManufacturerData = old.batteryManufacturerData;
+					info.state.publishTemperatureKey = old.state.publishTemperatureKey;
+				}
+			};
+
 			BatteryInfo bi;
+			// Keep the real time state on refresh. Otherwise the keys report an empty battery until the next
+			// status update, and a full battery looks newly full and asks for a refresh again on every poll.
+			if (old.connected) {
+				bi.state = old.state;
+				bi.state.needUpdate = false;
+				bi.state.powerUnitIsWatt = false;
+			}
+			keepSupplement(bi);
 			bi.connected = true;
-			if (!getBatteryInfo(bi, true) && !getBatteryInfo(bi, false))
-				bi.connected = false;
+			if (!getBatteryInfo(bi, true) && !getBatteryInfo(bi, false)) {
+				bi = BatteryInfo{};
+				keepSupplement(bi);
+			}
 
 			if (calculatedACAdapterConnection)
 				*calculatedACAdapterConnection = bi.state.calculatedACAdapterConnected;
