@@ -152,21 +152,29 @@ static uint32_t getFpIntegral(uint32_t type) {
 	}
 }
 
+// Apple SP types are two's complement 16-bit values with a fixed binary point. Everything out of the representable
+// range is saturated, as wrapping would turn e.g. a too high temperature into a negative one.
+
 double VirtualSMCAPI::decodeSp(uint32_t type, uint16_t value) {
 	uint32_t integral = getSpIntegral(type);
 	if (integral == 0)
 		return 0;
-	value = OSSwapInt16(value);
-	double ret = (value & 0x7FFF) / static_cast<double>(getBit<uint16_t>(15 - integral));
-	return (value & 0x8000) ? -ret : ret;
+	return static_cast<int16_t>(OSSwapInt16(value)) / static_cast<double>(getBit<uint16_t>(15 - integral));
 }
 
 uint16_t VirtualSMCAPI::encodeSp(uint32_t type, double value) {
 	uint32_t integral = getSpIntegral(type);
 	if (integral == 0)
 		return 0;
-	uint16_t ret = static_cast<uint16_t>(__builtin_fabs(value) * getBit<uint16_t>(15 - integral)) & 0x7FFF;
-	return OSSwapInt16(value < 0 ? (ret | 0x8000) : ret);
+	double scaled = value * getBit<uint16_t>(15 - integral);
+	int16_t ret = 0;
+	if (scaled >= INT16_MAX)
+		ret = INT16_MAX;
+	else if (scaled <= INT16_MIN)
+		ret = INT16_MIN;
+	else if (scaled == scaled) // not NaN
+		ret = static_cast<int16_t>(scaled);
+	return OSSwapInt16(static_cast<uint16_t>(ret));
 }
 
 double VirtualSMCAPI::decodeFp(uint32_t type, uint16_t value) {
@@ -182,7 +190,12 @@ uint16_t VirtualSMCAPI::encodeFp(uint32_t type, double value) {
 	uint32_t integral = getFpIntegral(type);
 	if (integral == 0)
 		return 0;
-	uint16_t ret = static_cast<uint16_t>(__builtin_fabs(value) * getBit<uint16_t>(16 - integral));
+	double scaled = __builtin_fabs(value) * getBit<uint16_t>(16 - integral);
+	uint16_t ret = 0;
+	if (scaled >= UINT16_MAX)
+		ret = UINT16_MAX;
+	else if (scaled == scaled) // not NaN
+		ret = static_cast<uint16_t>(scaled);
 	return OSSwapInt16(ret);
 }
 
@@ -190,17 +203,19 @@ int16_t VirtualSMCAPI::decodeIntSp(uint32_t type, uint16_t value) {
 	uint32_t integral = getSpIntegral(type);
 	if (integral == 0)
 		return 0;
-	value = OSSwapInt16(value);
-	int16_t ret = (value & 0x7FFF) >> (15U - integral);
-	return (value & 0x8000) ? -ret : ret;
+	return static_cast<int16_t>(static_cast<int16_t>(OSSwapInt16(value)) / static_cast<int32_t>(getBit<uint16_t>(15U - integral)));
 }
 
 uint16_t VirtualSMCAPI::encodeIntSp(uint32_t type, int16_t value) {
 	uint32_t integral = getSpIntegral(type);
 	if (integral == 0)
 		return 0;
-	uint16_t ret = static_cast<uint16_t>(__builtin_abs(value) << (15U - integral)) & 0x7FFF;
-	return OSSwapInt16(value < 0 ? (ret | 0x8000) : ret);
+	int32_t ret = static_cast<int32_t>(value) * getBit<uint16_t>(15U - integral);
+	if (ret > INT16_MAX)
+		ret = INT16_MAX;
+	else if (ret < INT16_MIN)
+		ret = INT16_MIN;
+	return OSSwapInt16(static_cast<uint16_t>(ret));
 }
 
 uint16_t VirtualSMCAPI::decodeIntFp(uint32_t type, uint16_t value) {
@@ -216,6 +231,6 @@ uint16_t VirtualSMCAPI::encodeIntFp(uint32_t type, uint16_t value) {
 	uint32_t integral = getFpIntegral(type);
 	if (integral == 0)
 		return 0;
-	uint16_t ret = static_cast<uint16_t>(value << (16U - integral));
-	return OSSwapInt16(ret);
+	uint32_t ret = static_cast<uint32_t>(value) << (16U - integral);
+	return OSSwapInt16(static_cast<uint16_t>(ret > UINT16_MAX ? UINT16_MAX : ret));
 }

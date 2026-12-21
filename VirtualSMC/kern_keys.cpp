@@ -97,7 +97,9 @@ SMC_RESULT VirtualSMCValueCLKT::readAccess() {
 }
 
 SMC_RESULT VirtualSMCValueCLKT::update(const SMC_DATA *src) {
-	delta = readTime() - OSSwapInt32(*reinterpret_cast<uint32_t *>(data));
+	// readAccess adds delta to the RTC time, so it is the distance from the RTC time to the requested one.
+	uint32_t time = OSSwapInt32(*reinterpret_cast<const uint32_t *>(src));
+	delta = static_cast<int32_t>(time % 86400) - readTime();
 	return SmcSuccess;
 }
 
@@ -393,16 +395,12 @@ VirtualSMCValueNTOK *VirtualSMCValueNTOK::withState(bool enable) {
 SMC_RESULT VirtualSMCValueTimer::readAccess() {
 	DBGLOG("nati/oswd", "read %04X", OSSwapInt16(*reinterpret_cast<const uint16_t *>(data)));
 	if (jobStartTime > 0) {
-		uint64_t timeout  = convertScToNs(OSSwapInt16(*reinterpret_cast<uint16_t *>(data)));
-		uint64_t current  = getCurrentTimeNs();
-		uint16_t timeleft = convertNsToSc(getTimeLeftNs(jobStartTime, timeout, current));
-		if (timeleft > 0) {
-			*reinterpret_cast<uint16_t *>(data) = OSSwapInt16(timeleft);
-			jobStartTime = current;
-		} else {
-			*reinterpret_cast<uint16_t *>(data) = 0;
+		// Always count from the original start. Restarting the countdown from the rounded value on every read
+		// loses a part of a second each time, and makes the timer expire early when it is polled.
+		uint64_t timeleft = getTimeLeftNs(jobStartTime, convertScToNs(jobTimeout), getCurrentTimeNs());
+		*reinterpret_cast<uint16_t *>(data) = OSSwapInt16(static_cast<uint16_t>(convertNsToSc(timeleft + convertScToNs(1) - 1)));
+		if (timeleft == 0)
 			jobStartTime = 0;
-		}
 	}
 
 	return SmcSuccess;
@@ -410,6 +408,7 @@ SMC_RESULT VirtualSMCValueTimer::readAccess() {
 
 uint16_t VirtualSMCValueTimer::startCountdown() {
 	uint16_t timeout = OSSwapInt16(*reinterpret_cast<uint16_t *>(data));
+	jobTimeout = timeout;
 	jobStartTime = timeout > 0 ? getCurrentTimeNs() : 0;
 	return timeout;
 }

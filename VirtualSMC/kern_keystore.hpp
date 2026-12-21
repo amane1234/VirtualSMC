@@ -16,6 +16,7 @@
 #include <VirtualSMCSDK/kern_value.hpp>
 #include <VirtualSMCSDK/kern_keyvalue.hpp>
 
+#include <IOKit/IOLocks.h>
 #include <IOKit/IORegistryEntry.h>
 #include <libkern/c++/OSArray.h>
 #include <libkern/c++/OSData.h>
@@ -106,6 +107,11 @@ class VirtualSMCKeystore {
 	_Atomic(VirtualSMCAPI::Plugin *) pluginData[VirtualSMCAPI::PluginMax] {};
 
 	/**
+	 *  Serialises plugin loading, must not be taken by key lookups (they may run with a simple lock held)
+	 */
+	IOLock *pluginLock {nullptr};
+
+	/**
 	 *  Quick access pointers to access keys necessary used for r/w privilege management
 	 */
 	VirtualSMCValue *valueKPST {nullptr}, *valueEPCI {nullptr};
@@ -136,6 +142,15 @@ class VirtualSMCKeystore {
 	 *  @return true if found
 	 */
 	bool findAccessKeys();
+
+	/**
+	 *  Check whether the key is already stored, works before the storages are sorted
+	 *
+	 *  @param key  key name
+	 *
+	 *  @return true if present in either public or hidden storage
+	 */
+	bool hasKey(SMC_KEY key) const;
 
 	/**
 	 *  Create and merge predefined key implementations
@@ -218,6 +233,10 @@ class VirtualSMCKeystore {
 	 */
 	uint8_t *serialize(size_t &size) const;
 public:
+	~VirtualSMCKeystore() {
+		if (pluginLock)
+			IOLockFree(pluginLock);
+	}
 
 	/**
 	 *  Merges keys into keystore from a provider OSDictionary

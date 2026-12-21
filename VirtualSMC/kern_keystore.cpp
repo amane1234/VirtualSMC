@@ -22,6 +22,12 @@ bool VirtualSMCKeystore::init(const OSDictionary *mainprops, const OSDictionary 
 	for (size_t i = 0; i < arrsize(pluginData); i++)
 		atomic_init(&pluginData[i], nullptr);
 
+	pluginLock = IOLockAlloc();
+	if (!pluginLock) {
+		SYSLOG("kstore", "failed to allocate plugin lock");
+		return false;
+	}
+
 	// Hibernation support
 	if (!addKey(KeyHBKP, VirtualSMCValueHBKP::withDump(whbkp)))
 		return false;
@@ -122,6 +128,13 @@ bool VirtualSMCKeystore::VirtualSMCKeystore::merge(const OSArray *arr) {
 			continue;
 		}
 		
+		// Keys are merged from the highest to the lowest priority, so the first one wins. Storing duplicates would
+		// make lookups return an arbitrary one of them, and enumeration return both.
+		if (hasKey(kv.key)) {
+			DBGLOG("kstore", "ignoring duplicate key [%08X] at %u", kv.key, i);
+			continue;
+		}
+
 		atomic_init(&kv.value, VirtualSMCValueVariable::withDictionary(kvDict));
 		atomic_init(&kv.backup, nullptr);
 		if (!kv.value) {
@@ -143,6 +156,19 @@ bool VirtualSMCKeystore::VirtualSMCKeystore::merge(const OSArray *arr) {
 	return true;
 }
 
+bool VirtualSMCKeystore::hasKey(SMC_KEY key) const {
+	// The storages are not sorted until all the keys are merged.
+	for (size_t i = 0; i < dataStorage.size(); i++)
+		if (dataStorage[i].key == key)
+			return true;
+
+	for (size_t i = 0; i < dataHiddenStorage.size(); i++)
+		if (dataHiddenStorage[i].key == key)
+			return true;
+
+	return false;
+}
+
 void VirtualSMCKeystore::handlePowerOff() {
 	lastSleepTime = getCurrentTimeNs();
 
@@ -161,98 +187,59 @@ IOReturn VirtualSMCKeystore::loadPlugin(VirtualSMCAPI::Plugin *plugin) {
 		return kIOReturnInvalid;
 	}
 
-	// Reserve a plugin slot before erasing anything from plugin->data/dataHidden.
-	// The Plugin struct contract promises it stays unchanged and undeallocated
-	// unless this call succeeds, so a full plugin table (the realistic failure
-	// mode here) must not touch the caller's storage at all.
-	IOReturn code = kIOReturnNoSpace;
-	for (size_t i = 0; i < VirtualSMCAPI::PluginMax; i++) {
-		VirtualSMCAPI::Plugin * nullData = nullptr;
-		if (atomic_compare_exchange_strong_explicit(&pluginData[i], &nullData, plugin, memory_order_relaxed, memory_order_relaxed)) {
-			code = kIOReturnSuccess;
-			break;
-		}
-	}
+	// Several plugins may be submitted at the same time from different matching threads.
+	IOLockLock(pluginLock);
 
-	if (code != kIOReturnSuccess) {
+	// The Plugin struct contract promises it stays unchanged unless this call succeeds, so find a slot before touching
+	// it. Do not publish the plugin yet, lookups do not lock and must not see the storage while it is being modified.
+	size_t slot = 0;
+	while (slot < VirtualSMCAPI::PluginMax && atomic_load_explicit(&pluginData[slot], memory_order_relaxed))
+		slot++;
+
+	if (slot == VirtualSMCAPI::PluginMax) {
+		IOLockUnlock(pluginLock);
 		SYSLOG("kstore", "no free plugin slots for %s", plugin->product);
-		return code;
+		return kIOReturnNoSpace;
 	}
 
-	VirtualSMCAPI::KeyStorage ovrData[2];
+	// Move the values of the keys we already have to our own storage. This does not allocate and thus cannot fail.
 	VirtualSMCAPI::KeyStorage *pData[2] {&plugin->data, &plugin->dataHidden};
 	VirtualSMCAPI::KeyStorage *sData[2] {&dataStorage, &dataHiddenStorage};
-	for (size_t i = 0; code == kIOReturnSuccess && i < arrsize(ovrData); i++) {
+	for (size_t i = 0; i < arrsize(pData); i++) {
 		auto &currPData = *pData[i];
-		auto &currSData = *sData[i];
 		size_t j = 0;
 		while (j < currPData.size()) {
 			VirtualSMCKeyValue *tVal = nullptr;
-			if (getByName(currSData, currPData[j].key, tVal) == SmcSuccess) {
-				if (ovrData[i].push_back<2>(currPData[j])) {
-					atomic_store_explicit(&currPData[j].value, nullptr, memory_order_relaxed);
-					currPData.erase(j);
-				} else {
-					code = kIOReturnNoMemory;
-					break;
-				}
+			if (getByName(*sData[i], currPData[j].key, tVal) != SmcSuccess) {
+				j++;
 				continue;
 			}
-			j++;
+
+			auto newValue = atomic_load_explicit(&currPData[j].value, memory_order_relaxed);
+			auto orgValue = atomic_exchange_explicit(&tVal->value, newValue, memory_order_acq_rel);
+
+			// The replaced value must stay allocated: it may be in use by a concurrent reader, and other keys may
+			// reference it directly (e.g. valueKPST).
+			VirtualSMCValue *nullValue = nullptr;
+			if (!atomic_compare_exchange_strong_explicit(&tVal->backup, &nullValue, orgValue, memory_order_relaxed, memory_order_relaxed))
+				SYSLOG("kstore", "key [%08X] is overridden more than once, last by %s", currPData[j].key, plugin->product);
+
+			// The value is now owned by our storage, protect it from deletion.
+			atomic_store_explicit(&currPData[j].value, nullptr, memory_order_relaxed);
+			currPData.erase(j);
 		}
 	}
 
-	if (code == kIOReturnSuccess) {
-		for (size_t i = 0; code == kIOReturnSuccess && i < arrsize(ovrData); i++) {
-			auto &currOData = ovrData[i];
-			auto &currSData = *sData[i];
-			for (size_t j = 0; j < currOData.size(); j++) {
-				VirtualSMCKeyValue *tVal = nullptr;
-				if (getByName(currSData, currOData[j].key, tVal) == SmcSuccess) {
-					// Obtain any current value (we will check if it changed later).
-					VirtualSMCValue *orgValue = atomic_load_explicit(&tVal->value, memory_order_relaxed);
-					// Overwrite it with the new value.
-					atomic_store_explicit(&tVal->value, currOData[j].value, memory_order_relaxed);
-					// Protect the replaced value from deletion (there are no data races here).
-					atomic_store_explicit(&currOData[j].value, nullptr, memory_order_relaxed);
-					// Synchronise access by checking for any extra overrides.
-					// Note, a pointer could be lost in the first load & store pair due to a race-condition.
-					// However, this is fine, because that is a contract violation which must lead to a kernel panic.
-					VirtualSMCValue *nullValue = nullptr;
-					if (!atomic_compare_exchange_strong_explicit(&currOData[j].backup, &nullValue, orgValue,
-																 memory_order_relaxed, memory_order_relaxed))
-						PANIC("kstore", "attempt to override twice [%08X] by %s", currOData[j].key, plugin->product);
-				} else {
-					code = kIOReturnInvalid;
-					break;
-				}
-			}
-		}
-	}
+	atomic_store_explicit(&pluginData[slot], plugin, memory_order_release);
+	IOLockUnlock(pluginLock);
 
-	if (code == kIOReturnSuccess) {
-		for (auto &entry : ovrData)
-			entry.deinit();
-	} else {
-		// Release the reserved slot. Entries still held in ovrData at this point
-		// were already erased from the plugin's own storage above (an allocation
-		// failure or, defensively, a storage mismatch that should never happen in
-		// practice); intentionally leak rather than free them here, since the
-		// submitting plugin may still hold references into the values it owns.
-		for (size_t i = 0; i < VirtualSMCAPI::PluginMax; i++) {
-			VirtualSMCAPI::Plugin *expected = plugin;
-			if (atomic_compare_exchange_strong_explicit(&pluginData[i], &expected, nullptr, memory_order_relaxed, memory_order_relaxed))
-				break;
-		}
-	}
-
-	return code;
+	return kIOReturnSuccess;
 }
 
 uint32_t VirtualSMCKeystore::getPublicKeyAmount() {
 	auto sz = dataStorage.size();
 	for (size_t i = 0; i < VirtualSMCAPI::PluginMax; i++) {
-		auto p = atomic_load_explicit(&pluginData[i], memory_order_relaxed);
+		auto p = atomic_load_explicit(&pluginData[i], memory_order_acquire);
 		if (!p) break;
 		sz += p->data.size();
 	}
@@ -679,7 +666,7 @@ SMC_RESULT VirtualSMCKeystore::getByName(SMC_KEY name, VirtualSMCKeyValue *&val,
 
 	if (r != SmcSuccess) {
 		for (size_t i = 0; i < VirtualSMCAPI::PluginMax; i++) {
-			auto p = atomic_load_explicit(&pluginData[i], memory_order_relaxed);
+			auto p = atomic_load_explicit(&pluginData[i], memory_order_acquire);
 			if (!p) break;
 			r = getByName(hidden ? p->dataHidden : p->data, name, val);
 			if (r == SmcSuccess)
@@ -722,7 +709,7 @@ SMC_RESULT VirtualSMCKeystore::getByIndex(SMC_KEY_INDEX idx, VirtualSMCKeyValue 
 
 	auto nidx = idx - dataStorage.size();
 	for (size_t i = 0; i < VirtualSMCAPI::PluginMax; i++) {
-		auto p = atomic_load_explicit(&pluginData[i], memory_order_relaxed);
+		auto p = atomic_load_explicit(&pluginData[i], memory_order_acquire);
 		if (!p) break;
 		if (nidx < p->data.size()) {
 			val = &p->data[nidx];

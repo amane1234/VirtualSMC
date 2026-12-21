@@ -37,8 +37,14 @@ bool VirtualSMCValue::init(const OSDictionary *dict) {
 		return false;
 	}
 	
-	if (size == 0 && value)
+	if (value) {
+		// SMC_DATA_SIZE is one byte, check the length before it gets truncated.
+		if (value->getLength() > SMC_MAX_DATA_SIZE) {
+			DBGLOG("value", "value length %u exceeds max %u", value->getLength(), SMC_MAX_DATA_SIZE);
+			return false;
+		}
 		size = value->getLength();
+	}
 	
 	if (size > SMC_MAX_DATA_SIZE) {
 		DBGLOG("value", "data length %u exceeds max %u", size, SMC_MAX_DATA_SIZE);

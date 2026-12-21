@@ -131,6 +131,8 @@ bool EfiBackend::submitEncryptionKey(const uint8_t *key, bool allowEncryption) {
 			} else {
 				SYSLOG("efend", "failed to write encryption key to nvram");
 			}
+
+			storage.deinit();
 		} else {
 			SYSLOG("efend", "failed to load nvram storage");
 		}
@@ -172,11 +174,11 @@ bool EfiBackend::eraseTempEncryptionKey() {
 			} else {
 				SYSLOG("efend", "failed to read rtc key");
 			}
-
-			rtc.deinit();
 		} else {
 			SYSLOG("efend", "no extra rtc memory is present for key erase");
 		}
+
+		rtc.deinit();
 	} else {
 		SYSLOG("efend", "no rtc service for key erase");
 	}

@@ -121,6 +121,7 @@ public:
 	uint16_t startCountdown();
 protected:
 	uint64_t jobStartTime {0};
+	uint16_t jobTimeout {0};
 	SMC_RESULT readAccess() override;
 };
 

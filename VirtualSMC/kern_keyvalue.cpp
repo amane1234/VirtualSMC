@@ -35,7 +35,7 @@ bool VirtualSMCKeyValue::deserialize(const uint8_t *&src, uint32_t &size, SMC_KE
 	src += sizeof(SMC_DATA_SIZE);
 	size -= sizeof(SMC_KEY) + sizeof(SMC_DATA_SIZE);
 
-	if (size >= outsz && size < SMC_MAX_DATA_SIZE) {
+	if (size >= outsz && outsz <= SMC_MAX_DATA_SIZE) {
 		lilu_os_memcpy(out, src, outsz);
 		src += outsz;
 		size -= outsz;

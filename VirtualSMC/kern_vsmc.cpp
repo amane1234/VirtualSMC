@@ -108,6 +108,7 @@ bool VirtualSMC::start(IOService *provider) {
 	if (!keystore->init(store, userStore, deviceInfo, boardIdentifier, computerModel, VirtualSMCProvider::getFirmwareBackendStatus())) {
 		SYSLOG("vsmc", "keystore initialisation failure");
 		delete keystore;
+		keystore = nullptr;
 		return false;
 	}
 
@@ -134,9 +135,14 @@ bool VirtualSMC::start(IOService *provider) {
 	
 	if (!pmio || (!mmio && deviceInfo.getGeneration() >= SMCInfo::Generation::V2)) {
 		SYSLOG("vsmc", "protocol allocation failure");
+		// Power management is already active and uses the keystore.
+		PMstop();
 		delete keystore;
+		keystore = nullptr;
 		delete pmio;
+		pmio = nullptr;
 		delete mmio;
+		mmio = nullptr;
 		return false;
 	}
 
@@ -367,7 +373,7 @@ bool VirtualSMC::obtainModelInfo(SMCInfo &deviceInfo, const char *boardIdentifie
 void VirtualSMC::stop(IOService * provider) {
 	DBGLOG("vsmc", "stopping vsmc service " PRIKADDR, CASTKADDR(this));
 	PMstop();
-	IOACPIPlatformDevice::stop(this);
+	IOACPIPlatformDevice::stop(provider);
 }
 
 bool VirtualSMC::devicesPresent(IOService *provider) {
@@ -726,6 +732,9 @@ IOReturn VirtualSMC::causeInterrupt(int source) {
 
 IOReturn VirtualSMC::setPowerState(unsigned long state, IOService *whatDevice){
 	DBGLOG("vsmc", "changing power state to %lu", state);
+
+	if (!keystore)
+		return kIOPMAckImplied;
 
 	if (state == PowerStateOff)
 		keystore->handlePowerOff();
