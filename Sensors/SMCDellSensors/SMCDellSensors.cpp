@@ -27,7 +27,7 @@ bool SMCDellSensors::init(OSDictionary *properties) {
 
 	SMIMonitor::getShared()->fanMult = 1; //linux proposed to get nominal speed and if it high then change multiplier
 	OSNumber * Multiplier = OSDynamicCast(OSNumber, properties->getObject("FanMultiplier"));
-	if (Multiplier)
+	if (Multiplier && Multiplier->unsigned32BitValue() > 0)
 		SMIMonitor::getShared()->fanMult = Multiplier->unsigned32BitValue();
 	return true;
 }
@@ -85,6 +85,8 @@ IOService *SMCDellSensors::probe(IOService *provider, SInt32 *score) {
 	}
 
 	auto tempCount = min(SMIMonitor::getShared()->tempCount, MaxIndexCount);
+	// There may be several sensors of the same type, each needs its own key
+	size_t typeCount[TempInfo::Last] {};
 	for (size_t i = 0; i < tempCount; i++) {
 		TempInfo::SMMTempSensorType type = SMIMonitor::getShared()->state.tempInfo[i].type;
 		if (type <= TempInfo::Unsupported || type >= TempInfo::Last) {
@@ -98,23 +100,23 @@ IOService *SMCDellSensors::probe(IOService *provider, SInt32 *score) {
 			DBGLOG("sdell", "CPU Proximity sensor is handled by SMCProcessor plugin");
 			break;
 		case TempInfo::GPU:
-			VirtualSMCAPI::addKey(KeyTG0P(0), vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new TG0P(i),
+			VirtualSMCAPI::addKey(KeyTG0P(typeCount[TempInfo::GPU]++), vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new TG0P(i),
 				SMC_KEY_ATTRIBUTE_WRITE|SMC_KEY_ATTRIBUTE_READ));
 			break;
 		case TempInfo::Memory:
-			VirtualSMCAPI::addKey(KeyTm0P(0), vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new Tm0P(i),
+			VirtualSMCAPI::addKey(KeyTm0P(typeCount[TempInfo::Memory]++), vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new Tm0P(i),
 				SMC_KEY_ATTRIBUTE_WRITE|SMC_KEY_ATTRIBUTE_READ));
 			break;
 		case TempInfo::Misc:
-			VirtualSMCAPI::addKey(KeyTN0P(0), vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new TN0P(i),
+			VirtualSMCAPI::addKey(KeyTN0P(typeCount[TempInfo::Misc]++), vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new TN0P(i),
 				SMC_KEY_ATTRIBUTE_WRITE|SMC_KEY_ATTRIBUTE_READ));
 			break;
 		case TempInfo::Ambient:
-			VirtualSMCAPI::addKey(KeyTA0P(0), vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new TA0P(i),
+			VirtualSMCAPI::addKey(KeyTA0P(typeCount[TempInfo::Ambient]++), vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new TA0P(i),
 				SMC_KEY_ATTRIBUTE_WRITE|SMC_KEY_ATTRIBUTE_READ));
 			break;
 		case TempInfo::Other:
-			VirtualSMCAPI::addKey(KeyTW0P(0), vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new TW0P(i),
+			VirtualSMCAPI::addKey(KeyTW0P(typeCount[TempInfo::Other]++), vsmcPlugin.data, VirtualSMCAPI::valueWithSp(0, SmcKeyTypeSp78, new TW0P(i),
 				SMC_KEY_ATTRIBUTE_WRITE|SMC_KEY_ATTRIBUTE_READ));
 			break;
 		default:

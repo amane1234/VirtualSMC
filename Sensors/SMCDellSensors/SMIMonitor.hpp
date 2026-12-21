@@ -60,6 +60,7 @@
 
 #define I8K_FAN_MULT            30
 #define I8K_MAX_TEMP            127
+#define I8K_TEMP_NO_DATA        (-127)	// sensor exists, but has no temperature to report now
 
 #define I8K_FAN_PROCESSOR       0
 #define I8K_FAN_SYSTEM          1

@@ -56,6 +56,14 @@ void KERNELHOOKS::activateTimer()
 	activateTimer(delay);
 }
 
+// Several outputs may finish at once, and the timer may reset the counter in the middle of any of them. The check for zero
+// and the decrement must thus be one operation, otherwise the counter wraps around and SMM access stays blocked.
+static void releaseActiveOutput(_Atomic(uint32_t) &counter)
+{
+	uint32_t value = atomic_load_explicit(&counter, memory_order_acquire);
+	while (value > 0 && !atomic_compare_exchange_weak_explicit(&counter, &value, value - 1, memory_order_release, memory_order_acquire));
+}
+
 IOReturn KERNELHOOKS::IOAudioEngineUserClient_performClientOutput(void *that, UInt32 firstSampleFrame, UInt32 loopCount, void *bufferSet, UInt32 sampleIntervalHi, UInt32 sampleIntervalLo)
 {
 	int attempts = max_attempts;
@@ -65,8 +73,8 @@ IOReturn KERNELHOOKS::IOAudioEngineUserClient_performClientOutput(void *that, UI
 							  callbackKERNELHOOKS->orgIOAudioEngineUserClient_performClientOutput)(that, firstSampleFrame, loopCount, bufferSet, sampleIntervalHi, sampleIntervalLo);
 	if (result == KERN_SUCCESS && atomic_load_explicit(&KERNELHOOKS::active_output, memory_order_acquire) == 1)
 		activateTimer();
-	else if (atomic_load_explicit(&KERNELHOOKS::active_output, memory_order_acquire))
-		atomic_fetch_sub_explicit(&active_output, 1, memory_order_release);
+	else
+		releaseActiveOutput(active_output);
 	return result;
 }
 
@@ -79,8 +87,8 @@ void KERNELHOOKS::IOAudioEngineUserClient_performWatchdogOutput(void *that, void
 							  callbackKERNELHOOKS->orgIOAudioEngineUserClient_performWatchdogOutput)(that, clientBufferSet, generationCount);
 	if (atomic_load_explicit(&KERNELHOOKS::active_output, memory_order_acquire) == 1)
 		activateTimer();
-	else if (atomic_load_explicit(&KERNELHOOKS::active_output, memory_order_acquire))
-		atomic_fetch_sub_explicit(&active_output, 1, memory_order_release);
+	else
+		releaseActiveOutput(active_output);
 }
 
 IOReturn KERNELHOOKS::IOAudioEngineUserClient_performClientInput(void *that, UInt32 firstSampleFrame, void *bufferSet)
@@ -92,8 +100,8 @@ IOReturn KERNELHOOKS::IOAudioEngineUserClient_performClientInput(void *that, UIn
 							  callbackKERNELHOOKS->orgIOAudioEngineUserClient_performClientInput)(that, firstSampleFrame, bufferSet);
 	if (result == KERN_SUCCESS && atomic_load_explicit(&KERNELHOOKS::active_output, memory_order_acquire) == 1)
 		activateTimer();
-	else if (atomic_load_explicit(&KERNELHOOKS::active_output, memory_order_acquire))
-		atomic_fetch_sub_explicit(&active_output, 1, memory_order_release);
+	else
+		releaseActiveOutput(active_output);
 	return result;
 }
 
@@ -106,8 +114,8 @@ IOReturn KERNELHOOKS::IOAudioStream_processOutputSamples(void *that, void *clien
 							  callbackKERNELHOOKS->orgIOAudioStream_processOutputSamples)(that, clientBuffer, firstSampleFrame, loopCount, samplesAvailable);
 	if (result == KERN_SUCCESS && atomic_load_explicit(&KERNELHOOKS::active_output, memory_order_acquire) == 1)
 		activateTimer();
-	else if (atomic_load_explicit(&KERNELHOOKS::active_output, memory_order_acquire))
-		atomic_fetch_sub_explicit(&active_output, 1, memory_order_release);
+	else
+		releaseActiveOutput(active_output);
 	return result;
 }
 
@@ -118,8 +126,7 @@ int64_t KERNELHOOKS::IOBluetoothDevice_moreIncomingData(void *that, void *arg1, 
 	atomic_fetch_add_explicit(&active_output, 1, memory_order_release);
 	int64_t result = FunctionCast(IOBluetoothDevice_moreIncomingData,
 							  callbackKERNELHOOKS->orgIOBluetoothDevice_moreIncomingData)(that, arg1, arg2);
-	if (atomic_load_explicit(&KERNELHOOKS::active_output, memory_order_acquire))
-		atomic_fetch_sub_explicit(&active_output, 1, memory_order_release);
+	releaseActiveOutput(active_output);
 	return result;
 }
 
@@ -131,8 +138,8 @@ int64_t KERNELHOOKS::IOBluetoothL2CAPChannelUserClient_writeWL(void *that, void 
 	int64_t result = FunctionCast(IOBluetoothL2CAPChannelUserClient_writeWL,
 							  callbackKERNELHOOKS->orgIOBluetoothL2CAPChannelUserClient_writeWL)(that, arg1, arg2, arg3, arg4);
 	// called method will call finally IOBluetoothL2CAPChannelUserClient_callBackAfterDataIsSent (if result is KERN_SUCCESS)
-	if (result != KERN_SUCCESS && atomic_load_explicit(&KERNELHOOKS::active_output, memory_order_acquire))
-		atomic_fetch_sub_explicit(&active_output, 1, memory_order_release);
+	if (result != KERN_SUCCESS)
+		releaseActiveOutput(active_output);
 	return result;
 }
 
@@ -144,8 +151,8 @@ int64_t KERNELHOOKS::IOBluetoothL2CAPChannelUserClient_writeOOLWL(void *that, ui
 	int64_t result = FunctionCast(IOBluetoothL2CAPChannelUserClient_writeOOLWL,
 							  callbackKERNELHOOKS->orgIOBluetoothL2CAPChannelUserClient_writeOOLWL)(that, arg1, arg2, arg3, arg4);
 	// called method will call finally IOBluetoothL2CAPChannelUserClient_callBackAfterDataIsSent (if result is KERN_SUCCESS)
-	if (result != KERN_SUCCESS && atomic_load_explicit(&KERNELHOOKS::active_output, memory_order_acquire))
-		atomic_fetch_sub_explicit(&active_output, 1, memory_order_release);
+	if (result != KERN_SUCCESS)
+		releaseActiveOutput(active_output);
 	return result;
 }
 
@@ -158,8 +165,8 @@ int64_t KERNELHOOKS::IOBluetoothL2CAPChannelUserClient_WriteAsyncAudioData_Trap(
 	int64_t result = FunctionCast(IOBluetoothL2CAPChannelUserClient_WriteAsyncAudioData_Trap,
 							  callbackKERNELHOOKS->orgIOBluetoothL2CAPChannelUserClient_WriteAsyncAudioData_Trap)(that, arg1, arg2, arg3, arg4);
 	// called method will call finally IOBluetoothL2CAPChannelUserClient_callBackAfterDataIsSent (if result is KERN_SUCCESS)
-	if (result != KERN_SUCCESS && atomic_load_explicit(&KERNELHOOKS::active_output, memory_order_acquire))
-		atomic_fetch_sub_explicit(&active_output, 1, memory_order_release);
+	if (result != KERN_SUCCESS)
+		releaseActiveOutput(active_output);
 	return result;
 }
 
@@ -171,8 +178,8 @@ int64_t KERNELHOOKS::IOBluetoothL2CAPChannelUserClient_callBackAfterDataIsSent(v
 								  callbackKERNELHOOKS->orgIOBluetoothL2CAPChannelUserClient_callBackAfterDataIsSent)(that, service, channel, arg1, arg2, arg3);
 	if (atomic_load_explicit(&KERNELHOOKS::active_output, memory_order_acquire) == 1)
 		activateTimer();
-	else if (atomic_load_explicit(&KERNELHOOKS::active_output, memory_order_acquire))
-		atomic_fetch_sub_explicit(&active_output, 1, memory_order_release);
+	else
+		releaseActiveOutput(active_output);
 	return result;
 }
 
@@ -185,8 +192,7 @@ void KERNELHOOKS::processKext(KernelPatcher &patcher, size_t index, mach_vm_addr
 		if (workLoop) {
 			eventTimer = IOTimerEventSource::timerEventSource(workLoop,
 			[](OSObject *owner, IOTimerEventSource *) {
-				while (atomic_load_explicit(&KERNELHOOKS::active_output, memory_order_acquire))
-					atomic_fetch_sub_explicit(&active_output, 1, memory_order_release);
+				atomic_store_explicit(&active_output, 0, memory_order_release);
 			});
 
 			if (eventTimer) {

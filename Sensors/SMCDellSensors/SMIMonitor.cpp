@@ -72,6 +72,9 @@ int SMIMonitor::i8k_get_temp(int sensor, bool force_access) {
 		}
 		temp = smm_pkg.cmd & 0xff;
 	}
+	// Same as Linux dell-smm-hwmon: anything above is not a temperature (e.g. 0x99, or a powered off GPU).
+	if (temp > I8K_MAX_TEMP)
+		return I8K_TEMP_NO_DATA;
 	return temp;
 }
 
@@ -454,6 +457,9 @@ bool SMIMonitor::findTempSensors() {
 			IOSleep(100);
 			rc = i8k_get_temp(i, true);
 		}
+		// A sensor without data at the moment is still present
+		if (rc == I8K_TEMP_NO_DATA)
+			rc = 0;
 		if (rc >= 0)
 		{
 			state.tempInfo[tempCount].index = i;
@@ -554,6 +560,8 @@ void SMIMonitor::updateSensorsLoop() {
 			{
 				int sensor = state.tempInfo[i].index;
 				int rc = i8k_get_temp(sensor, force_access);
+				if (rc == I8K_TEMP_NO_DATA)
+					rc = 0;
 				if (rc >= 0)
 					state.tempInfo[i].temp = rc;
 				else
