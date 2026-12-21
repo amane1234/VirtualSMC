@@ -22,6 +22,25 @@ VirtualSMC Changelog
 - SMCBatteryManager shortens the quick-poll window after an ACPI notification from 60 s to 10 s when `_BST` reports a present rate (fewer `_STA`/`_PSR`/`_BST` evaluations, which are SMIs on Dell)
 - SMCProcessor parks its per-core workers when the CPU sensor keys were not read for 10 s and resumes them on the next read
 - SMCLightSensor polls `_ALI` every 3 s after 10 unchanged readings and returns to 1 s on the next change
+- Fixed signed SMC values (`sp` types) being encoded as sign and magnitude instead of two's complement, and out of range `sp`/`fp` values wrapping instead of saturating
+- Fixed races in plugin loading: concurrent submissions are serialised and a plugin is visible to key lookups only once its storage is final
+- Fixed duplicate keys being stored when several property lists define the same key
+- Fixed `CLKT` writes ignoring the written value, and the `NATi`/`OSWD` countdown losing time on every read
+- Fixed null pointer accesses and active power management after a failed VirtualSMC start, and leaked RTC/NVRAM storage objects in the EFI backend
+- Fixed ITE fan control: extended and alternate PWM registers were used on every chip, the original output mode was not restored, hidden fans reset fan 0 to automatic control, and fans that share a control overrode each other
+- Fixed ITE EC access using a data port calculated from the register address, which accessed unrelated I/O ports
+- Fixed SMCSuperIO fan control writes racing with the sensor timer for the chip's index and data ports
+- Fixed 8-bit sensors of Intel NUC embedded controllers being read as 16-bit values, which broke temperatures and sensor type detection, and the PCH temperature of 8th generation NUCs
+- Fixed SuperIO voltages from the 11th on always being 0, and the 3.3V key name (`VR3R`)
+- Fixed SuperIO chips being left in configuration mode when their address check failed
+- Fixed SMCBatteryManager not refreshing the second battery when the first one is not full, re-reading static information on every poll with a full battery, and losing supplement information (e.g. temperature) after a refresh
+- Fixed a huge discharge rate estimate after boot on batteries that do not report a rate
+- Fixed a possible null timer access in SMCSMBusController when a request arrives during start
+- Fixed several SMCDellSensors temperature sensors of the same type sharing one key, invalid readings being shown as 153 C, and a counter race that could block SMM access
+- Fixed SMCLightSensor ignoring ALS force bits, overflowing at high illuminance, and losing the change notification when interrupts are not enabled yet
+- Fixed SMCProcessor power values jumping between zero and double, TjMax being reported before the first temperature reading, and an out of bounds key index on CPUs with many cores
+- Fixed smc-fuzzer decoding of `sp` values, change detection, fixed value fuzzing, SMC error reporting and the Windows build
+- Fixed smcread out of bounds reads on unusual files, uninitialised gaps in converted updates and flasher table detection; fixed fanpwmgen cutting off the last curve point
 
 #### v1.3.8
 - Reduced unneeded power source notifications to remove repeated "PMRD: clamshell closed 0, disabled 0/0, desktopMode 0, ac 0" messages in kernel log
