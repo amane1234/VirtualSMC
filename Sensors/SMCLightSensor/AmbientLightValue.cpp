@@ -19,9 +19,9 @@ SMC_RESULT SMCAmbientLightValue::readAccess() {
 		if (!(bits & ALSForceBits::kALSForceHighGain))
 			value->highGain = true;
 		if (!(bits & ALSForceBits::kALSForceChan))
-			value->chan0 = OSSwapHostToBigInt16(lux);
+			value->chan0 = OSSwapHostToBigInt16(lux > UINT16_MAX ? UINT16_MAX : lux);
 		if (!(bits & ALSForceBits::kALSForceLux))
-			value->roomLux = OSSwapHostToBigInt32(lux << 14);
+			value->roomLux = OSSwapHostToBigInt32(lux >= (1U << 18U) ? UINT32_MAX : lux << 14U); // FP18.14
 	}
 
 	return SmcSuccess;

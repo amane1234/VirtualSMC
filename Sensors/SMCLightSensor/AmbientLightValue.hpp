@@ -35,7 +35,8 @@ public:
 		kALSForceTemp       = 16
 	};
 
-	uint8_t bits() { return data[0]; }
+	// The key is a big endian ui16, so the flags are in its second byte
+	uint8_t bits() { return data[1]; }
 };
 
 class SMCAmbientLightValue : public VirtualSMCValue {

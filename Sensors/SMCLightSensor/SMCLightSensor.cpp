@@ -84,14 +84,22 @@ IOService *SMCLightSensor::probe(IOService *provider, SInt32 *score) {
 	lkb lkb;
 	lks lks;
 
-	VirtualSMCAPI::addKey(KeyAL, vsmcPlugin.data, VirtualSMCAPI::valueWithUint16(0, &forceBits, SMC_KEY_ATTRIBUTE_READ | SMC_KEY_ATTRIBUTE_WRITE));
+	// The key storage frees its values, so this one must come from the heap like any other
+	forceBits = new ALSForceBits;
+	if (!forceBits) {
+		SYSLOG("alsd", "failed to allocate force bits");
+		OSSafeReleaseNULL(alsdDevice);
+		return nullptr;
+	}
+
+	VirtualSMCAPI::addKey(KeyAL, vsmcPlugin.data, VirtualSMCAPI::valueWithUint16(0, forceBits, SMC_KEY_ATTRIBUTE_READ | SMC_KEY_ATTRIBUTE_WRITE));
 	VirtualSMCAPI::addKey(KeyALI0, vsmcPlugin.data, VirtualSMCAPI::valueWithData(
 		reinterpret_cast<const SMC_DATA *>(&sensor), sizeof(sensor), SmcKeyTypeAli, nullptr, SMC_KEY_ATTRIBUTE_CONST | SMC_KEY_ATTRIBUTE_READ));
 	VirtualSMCAPI::addKey(KeyALI1, vsmcPlugin.data, VirtualSMCAPI::valueWithData(
 		reinterpret_cast<const SMC_DATA *>(&noSensor), sizeof(noSensor), SmcKeyTypeAli, nullptr, SMC_KEY_ATTRIBUTE_CONST | SMC_KEY_ATTRIBUTE_READ));
 	VirtualSMCAPI::addKey(KeyALRV, vsmcPlugin.data, VirtualSMCAPI::valueWithUint16(1, nullptr, SMC_KEY_ATTRIBUTE_CONST | SMC_KEY_ATTRIBUTE_READ));
 	VirtualSMCAPI::addKey(KeyALV0, vsmcPlugin.data, VirtualSMCAPI::valueWithData(
-		reinterpret_cast<const SMC_DATA *>(&emptyValue), sizeof(emptyValue), SmcKeyTypeAlv, new SMCAmbientLightValue(&currentLux, &forceBits),
+		reinterpret_cast<const SMC_DATA *>(&emptyValue), sizeof(emptyValue), SmcKeyTypeAlv, new SMCAmbientLightValue(&currentLux, forceBits),
 		SMC_KEY_ATTRIBUTE_READ | SMC_KEY_ATTRIBUTE_WRITE));
 	VirtualSMCAPI::addKey(KeyALV1, vsmcPlugin.data, VirtualSMCAPI::valueWithData(
 		reinterpret_cast<const SMC_DATA *>(&emptyValue), sizeof(emptyValue), SmcKeyTypeAlv, nullptr,
@@ -173,9 +181,11 @@ bool SMCLightSensor::refreshSensor(bool post) {
 		// Only tell macOS when the value changed. Posting the ALS interrupt every second regardless
 		// made the system re-read the sensor and re-evaluate the backlight once a second even in a dark,
 		// idle room, which costs wakeups for nothing.
-		if (lux != previousLux || !postedOnce) {
-			VirtualSMCAPI::postInterrupt(SmcEventALSChange);
-			postedOnce = true;
+		// The post is refused until macOS enables SMC interrupts, so keep trying until it is accepted.
+		bool changed = lux != previousLux;
+		if (changed || !lastChangePosted)
+			lastChangePosted = VirtualSMCAPI::postInterrupt(SmcEventALSChange);
+		if (changed) {
 			stableReadings = 0;
 		} else if (stableReadings < StableReadingsBeforeBackoff) {
 			stableReadings++;

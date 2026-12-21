@@ -149,14 +149,15 @@ class EXPORT SMCLightSensor : public IOService {
 	_Atomic(uint32_t) currentLux;
 
 	/**
-	 *  The first poll always posts the ALS interrupt, later ones only when the value changed
+	 *  Whether macOS was told of the last change. The first poll always posts the ALS interrupt, later ones
+	 *  only when the value changed or the previous attempt was refused
 	 */
-	bool postedOnce {false};
+	bool lastChangePosted {false};
 
 	/**
-	 *  Supported ALS bits
+	 *  Supported ALS bits, owned by the key value once added
 	 */
-	ALSForceBits forceBits;
+	ALSForceBits *forceBits {nullptr};
 
 public:
 
