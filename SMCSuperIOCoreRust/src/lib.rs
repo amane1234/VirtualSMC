@@ -5,10 +5,11 @@
 
 // `fuzzing` is set by cargo-fuzz: the crate then links into a std binary and uses its panic handler
 #![cfg_attr(not(any(test, fuzzing)), no_std)]
-#![allow(clippy::missing_safety_doc)]
 
 pub mod curve;
 pub mod tach;
+
+use curve::Curve;
 
 #[cfg(not(any(test, fuzzing)))]
 #[panic_handler]
@@ -47,63 +48,64 @@ pub extern "C" fn ssio_ec_generic_tach(val: u16, is_word: u8, inverse: u8, mul: 
     tach::ec_generic(val, is_word != 0, inverse != 0, mul, div, dividend)
 }
 
-/// bytes: the 5 divisor registers as read; counts, bit0/1/2: `n` entries; rpm: `n` outputs;
-/// new_bytes: the 5 divisor registers to be written. n is clamped to 5 (the tables have 5 entries).
+// Option<&T> and Option<&mut T> have the ABI of a C pointer, with NULL as None.
+
+/// bytes: the 5 divisor registers as read; counts, bit0/1/2: one entry per fan; rpm: the outputs;
+/// new_bytes: the 5 divisor registers to be written. Every array has 5 entries; only the first n fans are used.
 #[no_mangle]
-pub unsafe extern "C" fn ssio_winbond_tach(
-    bytes: *const u8,
-    counts: *const u8,
-    bit0: *const u8,
-    bit1: *const u8,
-    bit2: *const u8,
+pub extern "C" fn ssio_winbond_tach(
+    bytes: Option<&[u8; 5]>,
+    counts: Option<&[u8; 5]>,
+    bit0: Option<&[u8; 5]>,
+    bit1: Option<&[u8; 5]>,
+    bit2: Option<&[u8; 5]>,
     n: u8,
-    rpm: *mut u16,
-    new_bytes: *mut u8,
+    rpm: Option<&mut [u16; 5]>,
+    new_bytes: Option<&mut [u8; 5]>,
 ) {
-    if bytes.is_null() || counts.is_null() || bit0.is_null() || bit1.is_null() || bit2.is_null() || rpm.is_null() || new_bytes.is_null() {
+    let (Some(old), Some(counts), Some(b0), Some(b1), Some(b2), Some(rpm), Some(new_bytes)) = (bytes, counts, bit0, bit1, bit2, rpm, new_bytes)
+    else {
         return;
-    }
+    };
     let n = (n as usize).min(5);
-    let old = core::slice::from_raw_parts(bytes, 5);
-    let counts = core::slice::from_raw_parts(counts, n);
-    let (b0, b1, b2) = (core::slice::from_raw_parts(bit0, n), core::slice::from_raw_parts(bit1, n), core::slice::from_raw_parts(bit2, n));
-    let rpm = core::slice::from_raw_parts_mut(rpm, n);
-    let new_bytes = core::slice::from_raw_parts_mut(new_bytes, 5);
-    tach::winbond(old, counts, b0, b1, b2, rpm, new_bytes);
+    tach::winbond(old, &counts[..n], &b0[..n], &b1[..n], &b2[..n], &mut rpm[..n], new_bytes);
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn ssio_curve_reset(curve: *mut u16) {
-    if let Some(c) = curve.cast::<[u16; 256]>().as_mut() {
+pub extern "C" fn ssio_curve_reset(curve: Option<&mut Curve>) {
+    if let Some(c) = curve {
         curve::reset(c);
     }
 }
 
 /// str: `len` bytes, read up to the first NUL. Returns whether a (rpm,pwm) point was found.
+///
+/// # Safety
+/// `str` is NULL or points to `len` readable bytes that do not overlap `curve`.
 #[no_mangle]
-pub unsafe extern "C" fn ssio_curve_parse(curve: *mut u16, str: *const u8, len: usize) -> bool {
-    let (Some(c), false) = (curve.cast::<[u16; 256]>().as_mut(), str.is_null()) else { return false };
-    curve::parse(c, core::slice::from_raw_parts(str, len))
+pub unsafe extern "C" fn ssio_curve_parse(curve: Option<&mut Curve>, str: *const u8, len: usize) -> bool {
+    let (Some(c), false) = (curve, str.is_null()) else { return false };
+    curve::parse(c, unsafe { core::slice::from_raw_parts(str, len) })
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn ssio_curve_compute(curve: *mut u16) {
-    if let Some(c) = curve.cast::<[u16; 256]>().as_mut() {
+pub extern "C" fn ssio_curve_compute(curve: Option<&mut Curve>) {
+    if let Some(c) = curve {
         curve::compute(c);
     }
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn ssio_curve_min(curve: *const u16) -> u16 {
-    curve.cast::<[u16; 256]>().as_ref().map_or(0, curve::min)
+pub extern "C" fn ssio_curve_min(curve: Option<&Curve>) -> u16 {
+    curve.map_or(0, curve::min)
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn ssio_curve_max(curve: *const u16) -> u16 {
-    curve.cast::<[u16; 256]>().as_ref().map_or(0, curve::max)
+pub extern "C" fn ssio_curve_max(curve: Option<&Curve>) -> u16 {
+    curve.map_or(0, curve::max)
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn ssio_curve_value(curve: *const u16, rpm: u16) -> u8 {
-    curve.cast::<[u16; 256]>().as_ref().map_or(255, |c| curve::value(c, rpm))
+pub extern "C" fn ssio_curve_value(curve: Option<&Curve>, rpm: u16) -> u8 {
+    curve.map_or(255, |c| curve::value(c, rpm))
 }

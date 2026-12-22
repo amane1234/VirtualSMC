@@ -5,10 +5,10 @@
 
 // `fuzzing` is set by cargo-fuzz (fuzz/): the crate then links into a std binary and uses its panic handler
 #![cfg_attr(not(any(test, fuzzing)), no_std)]
-#![allow(clippy::missing_safety_doc)]
 
 pub mod pmio;
 
+use core::mem::MaybeUninit;
 use pmio::Pmio;
 
 #[cfg(not(any(test, fuzzing)))]
@@ -23,68 +23,67 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
     loop {}
 }
 
+// Option<&mut T> has the ABI of a C pointer, with NULL as None.
+
 #[no_mangle]
-pub unsafe extern "C" fn vsmc_pmio_init(p: *mut Pmio) {
-    if let Some(p) = p.as_mut() {
-        *p = Pmio::default();
+pub extern "C" fn vsmc_pmio_init(p: Option<&mut MaybeUninit<Pmio>>) {
+    // the C++ constructor passes memory that is not initialized yet
+    if let Some(p) = p {
+        p.write(Pmio::default());
     }
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn vsmc_pmio_write_command(p: *mut Pmio, c: u8) {
-    if let Some(p) = p.as_mut() {
+pub extern "C" fn vsmc_pmio_write_command(p: Option<&mut Pmio>, c: u8) {
+    if let Some(p) = p {
         p.write_command(c);
     }
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn vsmc_pmio_write_data(p: *mut Pmio, v: u8) -> u32 {
-    match p.as_mut() {
-        Some(p) => p.write_data(v),
-        None => pmio::REQ_NONE,
-    }
+pub extern "C" fn vsmc_pmio_write_data(p: Option<&mut Pmio>, v: u8) -> u32 {
+    p.map_or(pmio::REQ_NONE, |p| p.write_data(v))
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn vsmc_pmio_read_data(p: *mut Pmio) -> u8 {
-    match p.as_mut() {
-        Some(p) => p.read_data(),
-        None => 0,
-    }
+pub extern "C" fn vsmc_pmio_read_data(p: Option<&mut Pmio>) -> u8 {
+    p.map_or(0, Pmio::read_data)
 }
 
+/// # Safety
+/// `value` is NULL or points to `size` readable bytes that do not overlap `p`.
 #[no_mangle]
-pub unsafe extern "C" fn vsmc_pmio_complete_read(p: *mut Pmio, result: u8, value: *const u8, size: usize) {
-    if let Some(p) = p.as_mut() {
-        let value = if value.is_null() || size == 0 { &[][..] } else { core::slice::from_raw_parts(value, size) };
+pub unsafe extern "C" fn vsmc_pmio_complete_read(p: Option<&mut Pmio>, result: u8, value: *const u8, size: usize) {
+    if let Some(p) = p {
+        let value = if value.is_null() || size == 0 { &[][..] } else { unsafe { core::slice::from_raw_parts(value, size) } };
         p.complete_read(result, value);
     }
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn vsmc_pmio_complete_write(p: *mut Pmio, result: u8) {
-    if let Some(p) = p.as_mut() {
+pub extern "C" fn vsmc_pmio_complete_write(p: Option<&mut Pmio>, result: u8) {
+    if let Some(p) = p {
         p.complete_write(result);
     }
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn vsmc_pmio_complete_key(p: *mut Pmio, result: u8, key: u32) {
-    if let Some(p) = p.as_mut() {
+pub extern "C" fn vsmc_pmio_complete_key(p: Option<&mut Pmio>, result: u8, key: u32) {
+    if let Some(p) = p {
         p.complete_key(result, key);
     }
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn vsmc_pmio_complete_key_info(p: *mut Pmio, result: u8, size: u8, ty: u32, attr: u8) {
-    if let Some(p) = p.as_mut() {
+pub extern "C" fn vsmc_pmio_complete_key_info(p: Option<&mut Pmio>, result: u8, size: u8, ty: u32, attr: u8) {
+    if let Some(p) = p {
         p.complete_key_info(result, size, ty, attr);
     }
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn vsmc_pmio_interrupt(p: *mut Pmio) {
-    if let Some(p) = p.as_mut() {
+pub extern "C" fn vsmc_pmio_interrupt(p: Option<&mut Pmio>) {
+    if let Some(p) = p {
         p.interrupt();
     }
 }

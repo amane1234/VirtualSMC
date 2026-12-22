@@ -54,8 +54,8 @@ namespace Winbond {
 	
 	void WinbondDevice::updateTachometers() {
 #if defined(SSIO_RUST)
-		uint8_t oldBytes[5], newBytes[5], counts[5];
-		uint16_t rpm[5];
+		uint8_t oldBytes[5], newBytes[5] {}, counts[5] {};
+		uint16_t rpm[5] {};
 
 		for (uint8_t i = 0; i < 5; i++)
 			oldBytes[i] = readByte(WINBOND_TACHOMETER_DIVISOR[i]);

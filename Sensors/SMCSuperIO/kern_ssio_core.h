@@ -32,7 +32,8 @@ uint16_t ssio_ite_tach16(uint16_t value);
 float ssio_winbond_vrm_voltage(uint8_t raw, uint8_t vrm_config);
 uint16_t ssio_ec_generic_tach(uint16_t val, uint8_t is_word, uint8_t inverse, uint32_t mul, uint32_t div, uint32_t dividend);
 
-/* bytes: the 5 divisor registers as read; new_bytes: the 5 registers to write; n tachometers (at most 5) */
+/* bytes: the 5 divisor registers as read; new_bytes: the 5 registers to write; n tachometers (at most 5).
+ * Every array has 5 entries, whatever n is */
 void ssio_winbond_tach(const uint8_t *bytes, const uint8_t *counts, const uint8_t *bit0, const uint8_t *bit1,
 					   const uint8_t *bit2, uint8_t n, uint16_t *rpm, uint8_t *new_bytes);
 
