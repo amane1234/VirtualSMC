@@ -1,5 +1,5 @@
 //! cargo +nightly fuzz run pmio: any sequence of port accesses, with a keystore that answers anything, must run
-//! without a panic (a trap in the kext) and keep the buffer indexes inside the buffer.
+//! without a panic (the kext has no way to report one) and keep the buffer indexes inside the buffer.
 #![no_main]
 use libfuzzer_sys::fuzz_target;
 use vsmc_core::pmio::*;

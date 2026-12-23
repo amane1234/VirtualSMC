@@ -1,12 +1,14 @@
 //! SMCSuperIO's value conversions and fan PWM curve, with the C ABI of Sensors/SMCSuperIO/kern_ssio_core.h.
 //! `no_std`, no allocation, no globals; the object needs nothing from the kernel except memset/memcpy.
-//! `panic=abort` with a trapping panic handler. Tests/SuperIODiff.cpp compares it with the C++ it replaced.
+//! No code path can panic (build-object.sh checks). Tests/SuperIODiff.cpp compares it with the C++ it replaced.
 //! Port I/O (inb/outb) stays in C++: the functions here only turn bytes already read into values.
 
 // `fuzzing` is set by cargo-fuzz: the crate then links into a std binary and uses its panic handler
 #![cfg_attr(not(any(test, fuzzing)), no_std)]
 
+#[forbid(unsafe_code)]
 pub mod curve;
+#[forbid(unsafe_code)]
 pub mod tach;
 
 use curve::Curve;
@@ -14,12 +16,7 @@ use curve::Curve;
 #[cfg(not(any(test, fuzzing)))]
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
-    // Nothing here should panic. Should one slip in, trap (a kernel panic with a fault address) instead of hanging.
-    #[cfg(target_arch = "x86_64")]
-    unsafe {
-        core::arch::asm!("ud2", options(noreturn))
-    }
-    #[cfg(not(target_arch = "x86_64"))]
+    // Never linked in: build-object.sh rejects an object with a path to a panic
     loop {}
 }
 

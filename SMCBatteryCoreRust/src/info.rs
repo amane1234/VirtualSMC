@@ -151,8 +151,7 @@ mod tests {
     use super::*;
 
     fn cycle(design: u32, full: u32) -> u32 {
-        // SAFETY: zero is valid for every field
-        let mut bi: BatteryInfo = unsafe { core::mem::zeroed() };
+        let mut bi = BatteryInfo::default();
         bi.design_capacity = design;
         bi.state.last_full_charge_capacity = full;
         finish(&mut bi, false);

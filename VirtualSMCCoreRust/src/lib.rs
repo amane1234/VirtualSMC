@@ -1,11 +1,12 @@
 //! VirtualSMC's SMC port I/O protocol (pmio.rs, from kern_pmio.cpp) in Rust, with the C ABI of
 //! VirtualSMC/kern_vsmc_core.h. `no_std`, no allocation, no globals; the object needs nothing from the kernel
-//! except memset/memcpy. `panic=abort` with a trapping panic handler. Tests/PmioDiff.cpp compares it with
+//! except memset/memcpy. No code path can panic (build-object.sh checks). Tests/PmioDiff.cpp compares it with
 //! the C++ it replaced.
 
 // `fuzzing` is set by cargo-fuzz (fuzz/): the crate then links into a std binary and uses its panic handler
 #![cfg_attr(not(any(test, fuzzing)), no_std)]
 
+#[forbid(unsafe_code)]
 pub mod pmio;
 
 use core::mem::MaybeUninit;
@@ -14,12 +15,7 @@ use pmio::Pmio;
 #[cfg(not(any(test, fuzzing)))]
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
-    // Nothing here should panic. Should one slip in, trap (a kernel panic with a fault address) instead of hanging.
-    #[cfg(target_arch = "x86_64")]
-    unsafe {
-        core::arch::asm!("ud2", options(noreturn))
-    }
-    #[cfg(not(target_arch = "x86_64"))]
+    // Never linked in: build-object.sh rejects an object with a path to a panic
     loop {}
 }
 

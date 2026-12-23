@@ -31,7 +31,7 @@ pub fn to_mah(value: u32, mv: u32) -> u32 {
 
 /// BatteryInfo::State
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct State {
     pub state: u32,
     pub present_voltage: u32,
@@ -79,7 +79,7 @@ pub struct ManufacturerData {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct BatteryInfo {
     pub state: State,
     pub manufacture_date: u16,
@@ -96,6 +96,7 @@ pub struct BatteryInfo {
 
 /// BatteryManagerState; acInfo is an array of structs of one bool
 #[repr(C)]
+#[derive(Default)]
 pub struct ManagerState {
     pub batteries: [BatteryInfo; MAX_BATTERIES],
     pub adapters: [bool; MAX_ADAPTERS],

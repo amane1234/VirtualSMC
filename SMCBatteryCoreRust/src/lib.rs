@@ -1,15 +1,21 @@
 //! SMCBatteryManager's battery values, status, power verdicts and SMC/SMBus replies, with the C ABI of
 //! Sensors/SMCBatteryManager/kern_sbat_core.h. `no_std`, no allocation, no globals; the object needs nothing from the
-//! kernel except memset/memcpy. `panic=abort` with a trapping panic handler. Tests/BatteryDiff.cpp compares it with
+//! kernel except memset/memcpy. No code path can panic (build-object.sh checks). Tests/BatteryDiff.cpp compares it with
 //! kern_sbat_core.cpp. IOKit, ACPI, locks, timers and logging stay in C++.
 
 #![cfg_attr(not(test), no_std)]
 
+#[forbid(unsafe_code)]
 pub mod info;
+#[forbid(unsafe_code)]
 pub mod keys;
+#[forbid(unsafe_code)]
 pub mod manager;
+#[forbid(unsafe_code)]
 pub mod smbus;
+#[forbid(unsafe_code)]
 pub mod state;
+#[forbid(unsafe_code)]
 pub mod status;
 
 use state::{AdapterTrust, BatteryInfo, ManagerState, State, MAX_BATTERIES};
@@ -17,12 +23,7 @@ use state::{AdapterTrust, BatteryInfo, ManagerState, State, MAX_BATTERIES};
 #[cfg(not(test))]
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
-    // Nothing here should panic. Should one slip in, trap (a kernel panic with a fault address) instead of hanging.
-    #[cfg(target_arch = "x86_64")]
-    unsafe {
-        core::arch::asm!("ud2", options(noreturn))
-    }
-    #[cfg(not(target_arch = "x86_64"))]
+    // Never linked in: build-object.sh rejects an object with a path to a panic
     loop {}
 }
 

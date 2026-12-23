@@ -149,11 +149,10 @@ fn scan_date(s: &[u8], separator: Option<u8>) -> Option<(i32, i32, i32)> {
 /// AppleSmartBattery format. 2016-02-29 when there is none.
 pub fn date_from_serial(serial: &[u8; DATA]) -> u16 {
     let buf = terminated(serial);
-    let len = buf.iter().position(|&c| c == 0).unwrap_or(DATA);
-    let text = &buf[..len];
+    let text = buf.split(|&c| c == 0).next().unwrap_or_default();
 
     let (year, month, day) = (0..text.len())
-        .map(|i| &text[i..])
+        .filter_map(|i| text.get(i..))
         .filter(|p| p.starts_with(b"20"))
         .filter_map(|p| scan_date(p, None).or_else(|| scan_date(p, Some(b'/'))))
         .find(|&(_, month, day)| (1..=12).contains(&month) && (1..=31).contains(&day))

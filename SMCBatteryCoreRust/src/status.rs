@@ -244,8 +244,7 @@ mod tests {
     use super::*;
 
     fn discharging(capacity: u32, rate: u32) -> State {
-        // SAFETY: zero is valid for every field
-        let mut st: State = unsafe { core::mem::zeroed() };
+        let mut st = State::default();
         st.last_full_charge_capacity = VALUE_MAX;
         st.design_voltage = 12000;
         update(&mut st, &[DISCHARGING, rate, capacity, 12000], 0, false);

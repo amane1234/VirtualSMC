@@ -27,4 +27,9 @@ for symbol in $undefined; do
         *) echo "unexpected undefined symbol: $symbol" >&2; exit 1 ;;
     esac
 done
+# the panic handler only spins, so no code that can panic may be in the object
+if nm "$out" | grep -q panicking; then
+    echo "the object has a panic path (nm $out | grep panicking)" >&2
+    exit 1
+fi
 echo "exported symbols: $(nm -g --defined-only "$out" | awk '{print $NF}' | sort | tr '\n' ' ')"

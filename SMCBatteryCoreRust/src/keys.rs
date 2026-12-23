@@ -96,8 +96,7 @@ mod tests {
     use super::*;
 
     fn percent(remaining: u32, full: u32) -> u8 {
-        // SAFETY: zero is valid for every field
-        let mut s: ManagerState = unsafe { core::mem::zeroed() };
+        let mut s = ManagerState::default();
         s.batteries[0].connected = true;
         s.batteries[0].state.remaining_capacity = remaining;
         s.batteries[0].state.last_full_charge_capacity = full;
