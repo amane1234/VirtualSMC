@@ -2,6 +2,7 @@ VirtualSMC Changelog
 ====================
 #### v1.3.9
 - Ported SMCBatteryManager's battery calculations, power verdicts and SMC/SMBus replies to Rust (`SMCBatteryCoreRust`, x86_64 Debug and Release); build with `SBAT_RUST=NO` to use the C++ code
+- Fixed SMCBatteryManager arithmetic wrapping at 32 bits on absurd or unknown battery values (remaining time, time to full, rate estimate, cycle count, charge percentage), which could report a critical battery
 - Fixed SMCBatteryManager showing AC as connected after sleep when the firmware keeps a stale `_PSR` value: after wake, a discharging `_BST` overrides it until both agree
 - Fixed loadPlugin() freeing/losing key entries it had already erased from a plugin's own storage on failure (e.g. a full plugin table), which could corrupt any sensor plugin's key data on load
 - Fixed the private-key unlock gate (KeyKPPW/KeyKPST) being permanently non-functional since the initial 2018 commit due to the unlock flag being cleared before its own consumer got to check it

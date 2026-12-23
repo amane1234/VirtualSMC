@@ -69,6 +69,17 @@ bool isFull(const BatteryInfo::State &st) {
 		st.remainingCapacity >= st.lastFullChargeCapacity;
 }
 
+// Values from broken firmware can be anywhere in 32 bits: compute in 64 bits and saturate instead of wrapping
+uint32_t saturate(uint64_t value, uint32_t limit) {
+	return value > limit ? limit : static_cast<uint32_t>(value);
+}
+
+// Minutes to (dis)charge capacity at rate, or capacity * 60 without a rate
+uint32_t minutes(uint32_t capacity, uint32_t rate) {
+	const uint64_t scaled = static_cast<uint64_t>(capacity) * 60;
+	return saturate(rate ? scaled / rate : scaled, UINT32_MAX);
+}
+
 uint16_t swap16(uint32_t value) {
 	return __builtin_bswap16(static_cast<uint16_t>(value));
 }
@@ -213,7 +224,7 @@ uint32_t sbat_finish_info(BatteryInfo *bi, bool extended) {
 	if (state.powerUnitIsWatt) {
 		auto mV = state.designVoltage;
 		auto toMAh = [mV](uint32_t value) {
-			return known(value) ? static_cast<uint32_t>(static_cast<uint64_t>(value) * 1000 / mV) : value;
+			return known(value) ? saturate(static_cast<uint64_t>(value) * 1000 / mV, BatteryInfo::ValueMax) : value;
 		};
 		if (known(bi->designCapacity) && toMAh(bi->designCapacity) < 900) {
 			notes |= SBAT_INFO_MAH_NOT_MWH;
@@ -237,8 +248,9 @@ uint32_t sbat_finish_info(BatteryInfo *bi, bool extended) {
 
 	if (!extended) {
 		// Assume battery designed for 1000 cycles
-		if (bi->designCapacity && state.lastFullChargeCapacity)
-			bi->cycle = (bi->designCapacity - state.lastFullChargeCapacity) * 1000 / bi->designCapacity;
+		if (known(bi->designCapacity) && bi->designCapacity && state.lastFullChargeCapacity &&
+			state.lastFullChargeCapacity <= bi->designCapacity)
+			bi->cycle = static_cast<uint32_t>(static_cast<uint64_t>(bi->designCapacity - state.lastFullChargeCapacity) * 1000 / bi->designCapacity);
 		else
 			bi->cycle = 0;
 	}
@@ -349,7 +361,7 @@ uint32_t sbat_update_status(BatteryInfo::State *state, const uint32_t *bst, int3
 		// converting them overflowed into an arbitrary rate/capacity
 		auto toMAh = [&st](uint32_t value) {
 			return (st.designVoltage && known(value)) ?
-				static_cast<uint32_t>(static_cast<uint64_t>(value) * 1000 / st.designVoltage) : value;
+				saturate(static_cast<uint64_t>(value) * 1000 / st.designVoltage, BatteryInfo::ValueMax) : value;
 		};
 		st.presentRate = toMAh(st.presentRate);
 		st.remainingCapacity = toMAh(st.remainingCapacity);
@@ -375,22 +387,21 @@ uint32_t sbat_update_status(BatteryInfo::State *state, const uint32_t *bst, int3
 						 st.remainingCapacity - st.lastRemainingCapacity :
 						 st.lastRemainingCapacity - st.remainingCapacity);
 			uint32_t interval = quickPoll ? 3600 / (QuickPollInterval / 1000) : 3600 / (NormalPollInterval / 1000);
-			st.presentRate = delta * interval;
+			st.presentRate = saturate(static_cast<uint64_t>(delta) * interval, INT32_MAX); // reported signed as well
 		}
 
 		if (!st.averageRate) {
 			st.averageRate = st.presentRate;
 		} else {
-			st.averageRate += st.presentRate;
-			st.averageRate >>= 1;
+			st.averageRate = static_cast<uint32_t>((static_cast<uint64_t>(st.averageRate) + st.presentRate) >> 1);
 		}
 
-		uint32_t highAverageBound = st.presentRate * (100 + AverageBoundPercent) / 100;
-		uint32_t lowAverageBound  = st.presentRate * (100 - AverageBoundPercent) / 100;
+		const uint64_t highAverageBound = static_cast<uint64_t>(st.presentRate) * (100 + AverageBoundPercent) / 100;
+		const uint64_t lowAverageBound  = static_cast<uint64_t>(st.presentRate) * (100 - AverageBoundPercent) / 100;
 		if (st.averageRate > highAverageBound)
-			st.averageRate = highAverageBound;
+			st.averageRate = static_cast<uint32_t>(highAverageBound);
 		if (st.averageRate < lowAverageBound)
-			st.averageRate = lowAverageBound;
+			st.averageRate = static_cast<uint32_t>(lowAverageBound);
 	}
 
 	// Remaining capacity
@@ -402,8 +413,8 @@ uint32_t sbat_update_status(BatteryInfo::State *state, const uint32_t *bst, int3
 		if (supplementBits & (1U << BSSTimeToEmpty))
 			st.averageTimeToEmpty = st.averageTimeToEmptyHW;
 		else
-			st.averageTimeToEmpty = st.averageRate ? 60 * st.remainingCapacity / st.averageRate : 60 * st.remainingCapacity;
-		st.runTimeToEmpty = st.presentRate ? 60 * st.remainingCapacity / st.presentRate : 60 * st.remainingCapacity;
+			st.averageTimeToEmpty = minutes(st.remainingCapacity, st.averageRate);
+		st.runTimeToEmpty = minutes(st.remainingCapacity, st.presentRate);
 	}
 
 	// Voltage
@@ -442,9 +453,7 @@ uint32_t sbat_update_status(BatteryInfo::State *state, const uint32_t *bst, int3
 				st.timeToFull = st.timeToFullHW;
 			} else {
 				uint32_t diff = st.remainingCapacity < st.lastFullChargeCapacity ? st.lastFullChargeCapacity - st.remainingCapacity : 0;
-				st.timeToFull = 60 * diff;
-				if (st.averageRate != 0)
-					st.timeToFull /= st.averageRate;
+				st.timeToFull = minutes(diff, st.averageRate);
 			}
 			st.signedPresentRate = st.presentRate;
 			st.signedAverageRate = st.averageRate;
@@ -466,7 +475,7 @@ uint32_t sbat_update_status(BatteryInfo::State *state, const uint32_t *bst, int3
 
 	// When we report battery failure, AppleSmartBatteryManager sets isCharging=false.
 	// So we don't report battery failure when it's charging.
-	st.bad = (st.state & SBAT_BST_STATE_MASK) != SBAT_BST_CHARGING && st.lastFullChargeCapacity < 2 * st.designCapacityWarning;
+	st.bad = (st.state & SBAT_BST_STATE_MASK) != SBAT_BST_CHARGING && st.lastFullChargeCapacity < 2 * static_cast<uint64_t>(st.designCapacityWarning);
 	st.bogus = bogus;
 	st.critical = critical;
 
@@ -739,7 +748,7 @@ void sbat_read_key(const BatteryManagerState *s, uint32_t batteries, uint32_t ad
 			else if (first.state.chargeLevel)
 				data[1] = first.state.chargeLevel;
 			else if (first.state.lastFullChargeCapacity > 0 && known(first.state.lastFullChargeCapacity))
-				data[1] = first.state.remainingCapacity * 100 / first.state.lastFullChargeCapacity;
+				data[1] = saturate(static_cast<uint64_t>(first.state.remainingCapacity) * 100 / first.state.lastFullChargeCapacity, 100);
 			else
 				data[1] = 0;
 			break;

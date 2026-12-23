@@ -1,9 +1,8 @@
-//! The real time battery status: _BST, the CBSS supplement and the B0St word. The arithmetic wraps like the
-//! 32-bit C++ it replaced.
+//! The real time battery status: _BST, the CBSS supplement and the B0St word.
 
 use crate::info::SUP_NUMBERS;
 use crate::manager::{NORMAL_POLL_MS, QUICK_POLL_MS};
-use crate::state::{known, BatteryInfo, State, UNKNOWN, VALUE_MAX};
+use crate::state::{known, saturate, to_mah, BatteryInfo, State, UNKNOWN, VALUE_MAX};
 
 /// Elements of _BST
 pub const BST_NUMBERS: usize = 4;
@@ -71,9 +70,10 @@ pub fn parse_supplement(st: &mut State, v: &[u32; SUP_NUMBERS], config: &mut i32
     rejected
 }
 
+/// Minutes to (dis)charge `capacity` at `rate`, or capacity * 60 without a rate
 fn minutes(capacity: u32, rate: u32) -> u32 {
-    let scaled = capacity.wrapping_mul(60);
-    scaled.checked_div(rate).unwrap_or(scaled)
+    let scaled = capacity as u64 * 60;
+    saturate(scaled.checked_div(rate as u64).unwrap_or(scaled), u32::MAX)
 }
 
 /// Returns FULL and NO_CAPACITY
@@ -89,13 +89,8 @@ pub fn update(st: &mut State, bst: &[u32; BST_NUMBERS], supplement_config: i32, 
     st.remaining_capacity = bst[2];
     st.present_voltage = bst[3];
     if st.power_unit_is_watt {
-        // Unknown values stay as they are, so the fallbacks below recognise them
-        let mv = st.design_voltage;
-        let to_mah = |value: u32| {
-            if known(value) { (value as u64 * 1000).checked_div(mv as u64).map_or(value, |v| v as u32) } else { value }
-        };
-        st.present_rate = to_mah(st.present_rate);
-        st.remaining_capacity = to_mah(st.remaining_capacity);
+        st.present_rate = to_mah(st.present_rate, st.design_voltage);
+        st.remaining_capacity = to_mah(st.remaining_capacity, st.design_voltage);
     }
 
     let capacity_known = st.remaining_capacity != 0 && st.remaining_capacity <= VALUE_MAX;
@@ -114,24 +109,20 @@ pub fn update(st: &mut State, bst: &[u32; BST_NUMBERS], supplement_config: i32, 
                 0
             };
             let interval = 3600 / (if quick_poll { QUICK_POLL_MS } else { NORMAL_POLL_MS } / 1000);
-            st.present_rate = delta.wrapping_mul(interval);
+            st.present_rate = saturate(delta as u64 * interval as u64, i32::MAX as u32); // reported signed as well
         }
 
         st.average_rate = if st.average_rate == 0 {
             st.present_rate
         } else {
-            st.average_rate.wrapping_add(st.present_rate) >> 1
+            ((st.average_rate as u64 + st.present_rate as u64) >> 1) as u32
         };
 
-        let high = st.present_rate.wrapping_mul(100 + AVERAGE_BOUND_PERCENT) / 100;
-        let low = st.present_rate.wrapping_mul(100 - AVERAGE_BOUND_PERCENT) / 100;
-        // not clamp(): the bounds wrap for absurd rates, and low may then exceed high
-        if st.average_rate > high {
-            st.average_rate = high;
-        }
-        if st.average_rate < low {
-            st.average_rate = low;
-        }
+        let bound = |percent: u32| st.present_rate as u64 * percent as u64 / 100;
+        let low = bound(100 - AVERAGE_BOUND_PERCENT);
+        let high = bound(100 + AVERAGE_BOUND_PERCENT).max(low); // never below low; the max() spares clamp() a panic path
+        // the result is at most max(average, low), so it fits
+        st.average_rate = (st.average_rate as u64).max(low).min(high) as u32;
     }
 
     if st.remaining_capacity == 0 || st.remaining_capacity == UNKNOWN {
@@ -183,8 +174,7 @@ pub fn update(st: &mut State, bst: &[u32; BST_NUMBERS], supplement_config: i32, 
             st.time_to_full = if has(TIME_TO_FULL) {
                 st.time_to_full_hw
             } else {
-                let scaled = st.last_full_charge_capacity.saturating_sub(st.remaining_capacity).wrapping_mul(60);
-                scaled.checked_div(st.average_rate).unwrap_or(scaled)
+                minutes(st.last_full_charge_capacity.saturating_sub(st.remaining_capacity), st.average_rate)
             };
             st.signed_present_rate = st.present_rate as i32;
             st.signed_average_rate = st.average_rate as i32;
@@ -198,7 +188,7 @@ pub fn update(st: &mut State, bst: &[u32; BST_NUMBERS], supplement_config: i32, 
     st.last_remaining_capacity = if capacity_known { st.remaining_capacity } else { 0 };
 
     // AppleSmartBatteryManager sets isCharging=false on a battery failure, so none is reported while charging
-    st.bad = st.state & STATE_MASK != CHARGING && st.last_full_charge_capacity < st.design_capacity_warning.wrapping_mul(2);
+    st.bad = st.state & STATE_MASK != CHARGING && (st.last_full_charge_capacity as u64) < 2 * st.design_capacity_warning as u64;
     st.bogus = bogus;
     st.critical = st.remaining_capacity <= st.design_capacity_low || st.run_time_to_empty < 5 || st.state & CRITICAL != 0;
 
@@ -247,4 +237,30 @@ pub fn battery_status(bi: &BatteryInfo) -> u16 {
         value |= TERMINATE_CHARGE | TERMINATE_DISCHARGE;
     }
     value
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn discharging(capacity: u32, rate: u32) -> State {
+        // SAFETY: zero is valid for every field
+        let mut st: State = unsafe { core::mem::zeroed() };
+        st.last_full_charge_capacity = VALUE_MAX;
+        st.design_voltage = 12000;
+        update(&mut st, &[DISCHARGING, rate, capacity, 12000], 0, false);
+        st
+    }
+
+    #[test]
+    fn remaining_time_does_not_wrap() {
+        let st = discharging(5000, 1000);
+        assert_eq!((st.run_time_to_empty, st.average_time_to_empty, st.average_rate), (300, 300, 1000));
+
+        // 60 * 0x80000000 is 0 in 32 bits, which made the battery critical
+        let st = discharging(VALUE_MAX, 1000);
+        assert_eq!(st.run_time_to_empty, (VALUE_MAX as u64 * 60 / 1000) as u32);
+        assert!(!st.critical);
+        assert_eq!(minutes(VALUE_MAX, 1), u32::MAX);
+    }
 }

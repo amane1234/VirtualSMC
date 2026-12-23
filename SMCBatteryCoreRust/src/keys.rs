@@ -1,7 +1,7 @@
 //! The values of the SMC keys. TB0T stays in C++: VirtualSMC encodes it.
 
 use crate::manager::{batteries_connected, batteries_full, external_power};
-use crate::state::{known, ManagerState, MAX_BATTERIES};
+use crate::state::{known, saturate, ManagerState, MAX_BATTERIES};
 use crate::status::{battery_status, is_full, CHARGING, STATE_MASK};
 
 /// Bytes of the largest value written here (ACID)
@@ -78,7 +78,8 @@ pub fn read(s: &ManagerState, batteries: u32, adapters: u32, key: u32, index: u3
             } else if f.charge_level != 0 {
                 f.charge_level
             } else if known(f.last_full_charge_capacity) {
-                f.remaining_capacity.wrapping_mul(100).checked_div(f.last_full_charge_capacity).unwrap_or(0) as u8
+                let percent = (f.remaining_capacity as u64 * 100).checked_div(f.last_full_charge_capacity as u64);
+                percent.map_or(0, |v| saturate(v, 100) as u8)
             } else {
                 0
             };
@@ -87,5 +88,28 @@ pub fn read(s: &ManagerState, batteries: u32, adapters: u32, key: u32, index: u3
         Key::Chbv => put(data, first.state.charging_voltage as u32),
         // TODO: does it have any other values?
         Key::Chlc => data[0] = if batteries > 0 && first.connected && is_full(&first.state) { 2 } else { 1 },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn percent(remaining: u32, full: u32) -> u8 {
+        // SAFETY: zero is valid for every field
+        let mut s: ManagerState = unsafe { core::mem::zeroed() };
+        s.batteries[0].connected = true;
+        s.batteries[0].state.remaining_capacity = remaining;
+        s.batteries[0].state.last_full_charge_capacity = full;
+        let mut data = [0; DATA];
+        read(&s, 1, 0, Key::Brsc as u32, 0, &mut data);
+        data[1]
+    }
+
+    #[test]
+    fn charge_percentage_does_not_wrap() {
+        assert_eq!(percent(2500, 5000), 50);
+        assert_eq!(percent(0x8000_0000, 0x8000_0000), 100);
+        assert_eq!(percent(6000, 5000), 100);
     }
 }

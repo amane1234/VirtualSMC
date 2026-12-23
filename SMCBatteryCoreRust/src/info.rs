@@ -1,6 +1,6 @@
 //! The static battery information: _BIF/_BIX values and the CBIS supplement.
 
-use crate::state::{known, BatteryInfo, DUMMY_VOLTAGE, VALUE_MAX, UNKNOWN};
+use crate::state::{known, to_mah, BatteryInfo, DUMMY_VOLTAGE, UNKNOWN, VALUE_MAX};
 
 /// Leading integers of _BIF/_BIX taken by the parser
 pub const INFO_NUMBERS: usize = 9;
@@ -95,17 +95,14 @@ pub fn finish(bi: &mut BatteryInfo, extended: bool) -> u32 {
     }
     if st.power_unit_is_watt {
         let mv = st.design_voltage;
-        let to_mah = |value: u32| {
-            if known(value) { (value as u64 * 1000).checked_div(mv as u64).map_or(value, |v| v as u32) } else { value }
-        };
-        if known(bi.design_capacity) && to_mah(bi.design_capacity) < 900 {
+        if known(bi.design_capacity) && to_mah(bi.design_capacity, mv) < 900 {
             notes |= MAH_NOT_MWH;
             st.power_unit_is_watt = false;
         } else {
-            bi.design_capacity = to_mah(bi.design_capacity);
-            st.last_full_charge_capacity = to_mah(st.last_full_charge_capacity);
-            st.design_capacity_warning = to_mah(st.design_capacity_warning);
-            st.design_capacity_low = to_mah(st.design_capacity_low);
+            bi.design_capacity = to_mah(bi.design_capacity, mv);
+            st.last_full_charge_capacity = to_mah(st.last_full_charge_capacity, mv);
+            st.design_capacity_warning = to_mah(st.design_capacity_warning, mv);
+            st.design_capacity_low = to_mah(st.design_capacity_low, mv);
         }
     }
 
@@ -118,10 +115,9 @@ pub fn finish(bi: &mut BatteryInfo, extended: bool) -> u32 {
 
     if !extended {
         // Assume battery designed for 1000 cycles
-        bi.cycle = if bi.design_capacity != 0 && st.last_full_charge_capacity != 0 {
-            (bi.design_capacity.wrapping_sub(st.last_full_charge_capacity).wrapping_mul(1000))
-                .checked_div(bi.design_capacity)
-                .unwrap_or(0)
+        let (design, full) = (bi.design_capacity, st.last_full_charge_capacity);
+        bi.cycle = if known(design) && design != 0 && full != 0 && full <= design {
+            ((design - full) as u64 * 1000).checked_div(design as u64).map_or(0, |v| v as u32)
         } else {
             0
         };
@@ -148,4 +144,26 @@ pub fn prepare_refresh(bi: &mut BatteryInfo, old: &BatteryInfo, supplement_confi
     }
     keep_supplement(bi, old, supplement_config);
     bi.connected = true;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cycle(design: u32, full: u32) -> u32 {
+        // SAFETY: zero is valid for every field
+        let mut bi: BatteryInfo = unsafe { core::mem::zeroed() };
+        bi.design_capacity = design;
+        bi.state.last_full_charge_capacity = full;
+        finish(&mut bi, false);
+        bi.cycle
+    }
+
+    #[test]
+    fn estimated_cycles_do_not_wrap() {
+        assert_eq!(cycle(5000, 4000), 200);
+        assert_eq!(cycle(VALUE_MAX, 1), 999);
+        assert_eq!(cycle(UNKNOWN, 4000), 0);
+        assert_eq!(cycle(5000, UNKNOWN), 0);
+    }
 }

@@ -16,6 +16,19 @@ pub fn known(value: u32) -> bool {
     value != UNKNOWN && value <= VALUE_MAX
 }
 
+/// Values from broken firmware can be anywhere in 32 bits: compute in 64 bits and saturate instead of wrapping
+pub fn saturate(value: u64, limit: u32) -> u32 {
+    value.min(limit as u64) as u32
+}
+
+/// mWh to mAh at `mv`; unknown values stay as they are, so that the fallbacks recognise them
+pub fn to_mah(value: u32, mv: u32) -> u32 {
+    if !known(value) {
+        return value;
+    }
+    (value as u64 * 1000).checked_div(mv as u64).map_or(value, |v| saturate(v, VALUE_MAX))
+}
+
 /// BatteryInfo::State
 #[repr(C)]
 #[derive(Clone, Copy)]
