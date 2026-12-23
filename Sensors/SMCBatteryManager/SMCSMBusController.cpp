@@ -112,11 +112,25 @@ void SMCSMBusController::stop(IOService *) {
 	PANIC("smcbus", "called stop!!!");
 }
 
-void SMCSMBusController::setReceiveData(IOSMBusTransaction *transaction, uint16_t valueToWrite) {
-	transaction->receiveDataCount = sizeof(uint16_t);
-	uint16_t *ptr = reinterpret_cast<uint16_t*>(transaction->receiveData);
-	*ptr = valueToWrite;
-}
+// kern_sbat_core does not include Apple's headers and carries its own constants
+static_assert(kSMBusManagerAddr == 0xa && kSMBusBatteryAddr == 0xb && kIOSMBusProtocolReadWord == 0x9 &&
+			  kIOSMBusProtocolReadBlock == 0xb && kSMBusMaximumDataSize == SBAT_SMBUS_DATA, "SMBus constants");
+static_assert(kMStateCmd == 0x01 && kMStateContCmd == 0x02 && kMACPresentBit == 0x0001 && kMPresentBatt_A_Bit == 0x0001 &&
+			  kMChargingBatt_A_Bit == 0x0010, "SMBus manager constants");
+static_assert(kBManufacturerAccessCmd == 0x00 && kBTemperatureCmd == 0x08 && kBVoltageCmd == 0x09 && kBCurrentCmd == 0x0a &&
+			  kBAverageCurrentCmd == 0x0b && kBRemainingCapacityCmd == 0x0f && kBFullChargeCapacityCmd == 0x10 &&
+			  kBRunTimeToEmptyCmd == 0x11 && kBAverageTimeToEmptyCmd == 0x12 && kBAverageTimeToFullCmd == 0x13 &&
+			  kBBatteryStatusCmd == 0x16 && kBCycleCountCmd == 0x17 && kBDesignCapacityCmd == 0x18 &&
+			  kBManufactureDateCmd == 0x1b && kBManufacturerNameCmd == 0x20 && kBDeviceNameCmd == 0x21 &&
+			  kBManufacturerDataCmd == 0x23 && kBReadCellVoltage4Cmd == 0x3c && kBReadCellVoltage3Cmd == 0x3d &&
+			  kBReadCellVoltage2Cmd == 0x3e && kBReadCellVoltage1Cmd == 0x3f && kBExtendedPFStatusCmd == 0x53 &&
+			  kBExtendedOperationStatusCmd == 0x54 && kBAppleHardwareSerialCmd == 0x76 && kBPackReserveCmd == 0x8b &&
+			  kBDesignCycleCount9CCmd == 0x9c, "SMBus battery commands");
+static_assert(kBTerminateChargeAlarmBit == 0x4000 && kBTerminateDischargeAlarmBit == 0x0800 &&
+			  kBInitializedStatusBit == 0x0080 && kBDischargingStatusBit == 0x0040 &&
+			  kBFullyChargedStatusBit == 0x0020 && kBFullyDischargedStatusBit == 0x0010, "battery status bits");
+static_assert(defaultBatteryCellVoltage == SBAT_CELL_VOLTAGE && sizeof(BatteryInfo::BatteryManufacturerData) == 10,
+			  "battery constants");
 
 IOSMBusStatus SMCSMBusController::startRequest(IOSMBusRequest *request) {
 	DBGLOG("smcbus", "startRequest is called");
@@ -134,237 +148,15 @@ IOSMBusStatus SMCSMBusController::startRequest(IOSMBusRequest *request) {
 			   transaction->address, transaction->command, transaction->protocol, transaction->status, transaction->sendDataCount, transaction->receiveDataCount);
 
 		transaction->status = kIOSMBusStatusOK;
-		uint32_t valueToWrite = 0;
-		
-		if (transaction->address == kSMBusManagerAddr && transaction->protocol == kIOSMBusProtocolReadWord) {
-			switch (transaction->command) {
-				case kMStateContCmd: {
-					IOSimpleLockLock(BatteryManager::getShared()->stateLock);
-					valueToWrite = BatteryManager::getShared()->externalPowerConnected() ? kMACPresentBit : 0;
-					IOSimpleLockUnlock(BatteryManager::getShared()->stateLock);
-					setReceiveData(transaction, valueToWrite);
-					break;
-				}
-				case kMStateCmd: {
-					IOSimpleLockLock(BatteryManager::getShared()->stateLock);
-					if (BatteryManager::getShared()->batteriesConnected()) {
-						valueToWrite = kMPresentBatt_A_Bit;
-						if ((BatteryManager::getShared()->state.btInfo[0].state.state & ACPIBattery::BSTStateMask) == ACPIBattery::BSTCharging)
-							valueToWrite |= kMChargingBatt_A_Bit;
-					}
-					IOSimpleLockUnlock(BatteryManager::getShared()->stateLock);
-					setReceiveData(transaction, valueToWrite);
-					break;
-				}
-				default: {
-					// Nothing should be done here since AppleSmartBattery always calls bzero fo transaction
-					// Let's also not set transaction status to error value since it can be an unknown command
-					break;
-				}
-			}
-		}
 
-		if (transaction->address == kSMBusBatteryAddr && transaction->protocol == kIOSMBusProtocolReadWord) {
-			//FIXME: maybe the incoming data show us which battery is queried about? Or it's in the address?
-
-			switch (transaction->command) {
-				case kBBatteryStatusCmd: {
-					IOSimpleLockLock(BatteryManager::getShared()->stateLock);
-					auto value = BatteryManager::getShared()->calculateBatteryStatus(0);
-					IOSimpleLockUnlock(BatteryManager::getShared()->stateLock);
-					setReceiveData(transaction, value);
-					break;
-				}
-				case kBManufacturerAccessCmd: {
-					if (transaction->sendDataCount == 2 &&
-						(transaction->sendData[0] == kBExtendedPFStatusCmd ||
-						 transaction->sendData[0] == kBExtendedOperationStatusCmd)) {
-						// AppleSmartBatteryManager ignores these values.
-						setReceiveData(transaction, 0);
-					}
-					//CHECKME: Should else case be handled?
-					break;
-				}
-				case kBPackReserveCmd:
-				case kBDesignCycleCount9CCmd: {
-					setReceiveData(transaction, 1000);
-					break;
-				}
-				case kBReadCellVoltage1Cmd:
-				case kBReadCellVoltage2Cmd:
-				case kBReadCellVoltage3Cmd:
-				case kBReadCellVoltage4Cmd: {
-					setReceiveData(transaction, defaultBatteryCellVoltage);
-					break;
-				}
-				case kBCurrentCmd: {
-					IOSimpleLockLock(BatteryManager::getShared()->stateLock);
-					auto value = BatteryManager::getShared()->state.btInfo[0].state.signedPresentRate;
-					IOSimpleLockUnlock(BatteryManager::getShared()->stateLock);
-					setReceiveData(transaction, value);
-					break;
-				}
-				case kBAverageCurrentCmd: {
-					IOSimpleLockLock(BatteryManager::getShared()->stateLock);
-					auto value = BatteryManager::getShared()->state.btInfo[0].state.signedAverageRate;
-					IOSimpleLockUnlock(BatteryManager::getShared()->stateLock);
-					setReceiveData(transaction, value);
-					break;
-				}
-				case kBSerialNumberCmd:
-				case kBMaxErrorCmd:
-					break;
-				case kBRunTimeToEmptyCmd: {
-					IOSimpleLockLock(BatteryManager::getShared()->stateLock);
-					auto value = BatteryManager::getShared()->state.btInfo[0].state.runTimeToEmpty;
-					IOSimpleLockUnlock(BatteryManager::getShared()->stateLock);
-					setReceiveData(transaction, value > UINT16_MAX ? UINT16_MAX : value);
-					break;
-				}
-				case kBAverageTimeToEmptyCmd: {
-					IOSimpleLockLock(BatteryManager::getShared()->stateLock);
-					auto value = BatteryManager::getShared()->state.btInfo[0].state.averageTimeToEmpty;
-					IOSimpleLockUnlock(BatteryManager::getShared()->stateLock);
-					setReceiveData(transaction, value > UINT16_MAX ? UINT16_MAX : value);
-					break;
-				}
-				case kBVoltageCmd: {
-					IOSimpleLockLock(BatteryManager::getShared()->stateLock);
-					auto value = BatteryManager::getShared()->state.btInfo[0].state.presentVoltage;
-					IOSimpleLockUnlock(BatteryManager::getShared()->stateLock);
-					setReceiveData(transaction, value);
-					break;
-				}
-				case kBTemperatureCmd: {
-					IOSimpleLockLock(BatteryManager::getShared()->stateLock);
-					auto value = BatteryManager::getShared()->state.btInfo[0].state.temperatureDecikelvin;
-					IOSimpleLockUnlock(BatteryManager::getShared()->stateLock);
-					setReceiveData(transaction, value);
-					break;
-				}
-				case kBDesignCapacityCmd: {
-					IOSimpleLockLock(BatteryManager::getShared()->stateLock);
-					auto value = BatteryManager::getShared()->state.btInfo[0].designCapacity;
-					IOSimpleLockUnlock(BatteryManager::getShared()->stateLock);
-					setReceiveData(transaction, value);
-					break;
-				}
-				case kBCycleCountCmd: {
-					IOSimpleLockLock(BatteryManager::getShared()->stateLock);
-					auto value = BatteryManager::getShared()->state.btInfo[0].cycle;
-					IOSimpleLockUnlock(BatteryManager::getShared()->stateLock);
-					setReceiveData(transaction, value);
-					break;
-				}
-				case kBAverageTimeToFullCmd: {
-					IOSimpleLockLock(BatteryManager::getShared()->stateLock);
-					auto value = BatteryManager::getShared()->state.btInfo[0].state.timeToFull;
-					IOSimpleLockUnlock(BatteryManager::getShared()->stateLock);
-					setReceiveData(transaction, value > UINT16_MAX ? UINT16_MAX : value);
-					break;
-				}
-				case kBRemainingCapacityCmd: {
-					IOSimpleLockLock(BatteryManager::getShared()->stateLock);
-					auto value = BatteryManager::getShared()->state.btInfo[0].state.remainingCapacity;
-					IOSimpleLockUnlock(BatteryManager::getShared()->stateLock);
-					setReceiveData(transaction, value);
-					break;
-				}
-				case kBFullChargeCapacityCmd: {
-					IOSimpleLockLock(BatteryManager::getShared()->stateLock);
-					auto value = BatteryManager::getShared()->state.btInfo[0].state.lastFullChargeCapacity;
-					IOSimpleLockUnlock(BatteryManager::getShared()->stateLock);
-					setReceiveData(transaction, value);
-					break;
-				}
-				case kBManufactureDateCmd: {
-					uint16_t value = 0;
-					IOSimpleLockLock(BatteryManager::getShared()->stateLock);
-					if (BatteryManager::getShared()->state.btInfo[0].manufactureDate) {
-						value = BatteryManager::getShared()->state.btInfo[0].manufactureDate;
-					} else {
-						lilu_os_strncpy(reinterpret_cast<char *>(transaction->receiveData), BatteryManager::getShared()->state.btInfo[0].serial, kSMBusMaximumDataSize);
-						transaction->receiveData[kSMBusMaximumDataSize-1] = '\0';
-					}
-					IOSimpleLockUnlock(BatteryManager::getShared()->stateLock);
-
-					if (!value) {
-						const char* p = reinterpret_cast<char *>(transaction->receiveData);
-						bool found = false;
-						int year = 2016, month = 02, day = 29;
-						while ((p = strstr(p, "20")) != nullptr) { // hope that this code will not survive until 22nd century
-							if (sscanf(p, "%04d%02d%02d", &year, &month, &day) == 3 || 		// YYYYMMDD (Lenovo)
-								sscanf(p, "%04d/%02d/%02d", &year, &month, &day) == 3) {	// YYYY/MM/DD (HP)
-								if (1 <= month && month <= 12 && 1 <= day && day <= 31) {
-									found = true;
-									break;
-								}
-							}
-							p++;
-						}
-						
-						if (!found) { // in case we parsed a non-date
-							year = 2016;
-							month = 02;
-							day = 29;
-						}
-						value = makeBatteryDate(day, month, year);
-					}
-					
-					setReceiveData(transaction, value);
-					break;
-				}
-				//CHECKME: Should there be a default setting receiveDataCount to 0 or status failure?
-			}
-		}
-
-		if (transaction->address == kSMBusBatteryAddr &&
-			transaction->protocol == kIOSMBusProtocolWriteWord &&
-			transaction->command == kBManufacturerAccessCmd) {
-			if (transaction->sendDataCount == 2 && (transaction->sendData[0] == kBExtendedPFStatusCmd || transaction->sendData[0] == kBExtendedOperationStatusCmd)) {
-				DBGLOG("smcbus", "startRequest sendData contains kBExtendedPFStatusCmd or kBExtendedOperationStatusCmd");
-				// Nothing can be done here since we don't write any values to hardware, we fake response for this command in handler for
-				// kIOSMBusProtocolReadWord/kBManufacturerAccessCmd. Anyway, AppleSmartBattery::transactionCompletion ignores this response.
-				// If we can see this log statement, it means that fields sendDataCount and sendData have a proper offset in IOSMBusTransaction
-			}
-		}
-
-		if (transaction->address == kSMBusBatteryAddr && transaction->protocol == kIOSMBusProtocolReadBlock) {
-			switch (transaction->command) {
-				case kBManufacturerNameCmd: {
-					transaction->receiveDataCount = kSMBusMaximumDataSize;
-					IOSimpleLockLock(BatteryManager::getShared()->stateLock);
-					lilu_os_strncpy(reinterpret_cast<char *>(transaction->receiveData), BatteryManager::getShared()->state.btInfo[0].manufacturer, kSMBusMaximumDataSize);
-					transaction->receiveData[kSMBusMaximumDataSize-1] = '\0';
-					IOSimpleLockUnlock(BatteryManager::getShared()->stateLock);
-					break;
-				}
-				case kBAppleHardwareSerialCmd:
-					transaction->receiveDataCount = kSMBusMaximumDataSize;
-					IOSimpleLockLock(BatteryManager::getShared()->stateLock);
-					lilu_os_strncpy(reinterpret_cast<char *>(transaction->receiveData), BatteryManager::getShared()->state.btInfo[0].serial, kSMBusMaximumDataSize);
-					transaction->receiveData[kSMBusMaximumDataSize-1] = '\0';
-					IOSimpleLockUnlock(BatteryManager::getShared()->stateLock);
-					break;
-				case kBDeviceNameCmd:
-					transaction->receiveDataCount = kSMBusMaximumDataSize;
-					IOSimpleLockLock(BatteryManager::getShared()->stateLock);
-					lilu_os_strncpy(reinterpret_cast<char *>(transaction->receiveData), BatteryManager::getShared()->state.btInfo[0].deviceName, kSMBusMaximumDataSize);
-					transaction->receiveData[kSMBusMaximumDataSize-1] = '\0';
-					IOSimpleLockUnlock(BatteryManager::getShared()->stateLock);
-					break;
-				case kBManufacturerDataCmd:
-					transaction->receiveDataCount = sizeof(BatteryInfo::BatteryManufacturerData);
-					IOSimpleLockLock(BatteryManager::getShared()->stateLock);
-					lilu_os_memcpy(reinterpret_cast<uint16_t *>(transaction->receiveData), &BatteryManager::getShared()->state.btInfo[0].batteryManufacturerData, sizeof(BatteryInfo::BatteryManufacturerData));
-					IOSimpleLockUnlock(BatteryManager::getShared()->stateLock);
-					break;
-				case kBManufacturerInfoCmd:
-					break;
-				// Let other commands slip if any.
-				// receiveDataCount is already 0, and status failure results in retries - it's not what we want.
-			}
-		}
+		auto &bmgr = *BatteryManager::getShared();
+		IOSimpleLockLock(bmgr.stateLock);
+		auto count = sbat_smbus_reply(&bmgr.state, bmgr.batteriesCount, bmgr.adapterCount, transaction->address,
+									  transaction->protocol, transaction->command, transaction->sendData,
+									  transaction->sendDataCount, transaction->receiveData);
+		IOSimpleLockUnlock(bmgr.stateLock);
+		if (count >= 0)
+			transaction->receiveDataCount = count;
 	}
 
 	if (!requestQueue->setObject(request)) {

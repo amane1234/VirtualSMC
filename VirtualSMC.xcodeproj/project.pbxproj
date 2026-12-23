@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		534241540000000000000003 /* kern_sbat_core.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 534241540000000000000001 /* kern_sbat_core.cpp */; };
 		1C748C2D1C21952C0024EED2 /* kern_start.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 1C748C2C1C21952C0024EED2 /* kern_start.cpp */; };
 		2F7DDFBD1F486F5E0038DB55 /* kern_keystore.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 2F7DDFBB1F486F5E0038DB55 /* kern_keystore.cpp */; };
 		2F7DDFBE1F486F5E0038DB55 /* kern_keystore.hpp in Headers */ = {isa = PBXBuildFile; fileRef = 2F7DDFBC1F486F5E0038DB55 /* kern_keystore.hpp */; };
@@ -285,6 +286,8 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		534241540000000000000001 /* kern_sbat_core.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = kern_sbat_core.cpp; sourceTree = "<group>"; };
+		534241540000000000000002 /* kern_sbat_core.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = kern_sbat_core.h; sourceTree = "<group>"; };
 		1C748C271C21952C0024EED2 /* VirtualSMC.kext */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = VirtualSMC.kext; sourceTree = BUILT_PRODUCTS_DIR; };
 		1C748C2C1C21952C0024EED2 /* kern_start.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = kern_start.cpp; sourceTree = "<group>"; };
 		1C748C2E1C21952C0024EED2 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -688,6 +691,8 @@
 				35ABAEF620ED582600534E67 /* BatteryManager.cpp */,
 				35ABAEF720ED582600534E67 /* BatteryManager.hpp */,
 				CE18E0B92117F20A006DE3AA /* BatteryManagerState.hpp */,
+				534241540000000000000001 /* kern_sbat_core.cpp */,
+				534241540000000000000002 /* kern_sbat_core.h */,
 			);
 			path = SMCBatteryManager;
 			sourceTree = "<group>";
@@ -1081,6 +1086,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 35A7B41320CC337F00DAF347 /* Build configuration list for PBXNativeTarget "SMCBatteryManager" */;
 			buildPhases = (
+				534241545255535400000001 /* Build Rust core */,
 				35A7B40520CC337F00DAF347 /* Headers */,
 				35A7B40620CC337F00DAF347 /* Sources */,
 				35A7B40720CC337F00DAF347 /* Frameworks */,
@@ -1478,6 +1484,26 @@
 			shellPath = /bin/bash;
 			shellScript = "# The Rust core (SMCSuperIOCoreRust, value conversions and the fan PWM curve of the SuperIO devices) for the x86_64 slice; the 32-bit (ACID32) slice\n# always uses the C++ code. Build with SSIO_RUST=NO (xcodebuild ... SSIO_RUST=NO) to use the C++ for x86_64 too:\n# then an empty object takes the place of the Rust one.\nobj=\"${PROJECT_DIR}/SMCSuperIOCoreRust/target/obj/ssio_core.o\"\nif [[ \" ${ARCHS} \" != *\" x86_64 \"* ]]; then exit 0; fi\nif [ \"${SSIO_RUST:-YES}\" = \"NO\" ]; then\n  mkdir -p \"$(dirname \"$obj\")\"\n  echo \"\" | xcrun clang -x c -arch x86_64 -c - -o \"$obj\" || exit 1\n  exit 0\nfi\nexport PATH=\"$HOME/.cargo/bin:/usr/local/bin:/opt/homebrew/bin:$PATH\"\nif ! command -v cargo >/dev/null; then\n  echo \"error: cargo not found: install Rust (https://rustup.rs) or build with SSIO_RUST=NO\"\n  exit 1\nfi\nif command -v rustup >/dev/null && ! rustup target list --installed | grep -qx x86_64-apple-darwin; then\n  rustup target add x86_64-apple-darwin || exit 1\nfi\ncd \"${PROJECT_DIR}/SMCSuperIOCoreRust\" && OUT=\"$obj\" TARGET=x86_64-apple-darwin ./build-object.sh\n";
 		};
+		534241545255535400000001 /* Build Rust core */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Build Rust core";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(PROJECT_DIR)/SMCBatteryCoreRust/target/obj/sbat_core.o",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "# The Rust core (SMCBatteryCoreRust, battery calculations, verdicts and SMC/SMBus replies) for the x86_64 slice; the 32-bit (ACID32) slice\n# always uses the C++ code. Build with SBAT_RUST=NO (xcodebuild ... SBAT_RUST=NO) to use the C++ for x86_64 too:\n# then an empty object takes the place of the Rust one.\nobj=\"${PROJECT_DIR}/SMCBatteryCoreRust/target/obj/sbat_core.o\"\nif [[ \" ${ARCHS} \" != *\" x86_64 \"* ]]; then exit 0; fi\nif [ \"${SBAT_RUST:-YES}\" = \"NO\" ]; then\n  mkdir -p \"$(dirname \"$obj\")\"\n  echo \"\" | xcrun clang -x c -arch x86_64 -c - -o \"$obj\" || exit 1\n  exit 0\nfi\nexport PATH=\"$HOME/.cargo/bin:/usr/local/bin:/opt/homebrew/bin:$PATH\"\nif ! command -v cargo >/dev/null; then\n  echo \"error: cargo not found: install Rust (https://rustup.rs) or build with SBAT_RUST=NO\"\n  exit 1\nfi\nif command -v rustup >/dev/null && ! rustup target list --installed | grep -qx x86_64-apple-darwin; then\n  rustup target add x86_64-apple-darwin || exit 1\nfi\ncd \"${PROJECT_DIR}/SMCBatteryCoreRust\" && OUT=\"$obj\" TARGET=x86_64-apple-darwin ./build-object.sh\n";
+		};
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -1525,6 +1551,7 @@
 				35ABAEF420ED577F00534E67 /* ACPIACAdapter.cpp in Sources */,
 				35AB9A6120ECC51F001FBD53 /* ACPIBattery.cpp in Sources */,
 				35ABAEF820ED582600534E67 /* BatteryManager.cpp in Sources */,
+				534241540000000000000003 /* kern_sbat_core.cpp in Sources */,
 				35DF6DD220E16D1C00604535 /* KeyImplementations.cpp in Sources */,
 				352D134320D1AC7000DAFCCD /* SMCSMBusController.cpp in Sources */,
 				35A7B40F20CC337F00DAF347 /* SMCBatteryManager.cpp in Sources */,
@@ -2198,6 +2225,7 @@
 				GCC_ENABLE_FLOATING_POINT_LIBRARY_CALLS = NO;
 				GCC_GENERATE_DEBUGGING_SYMBOLS = NO;
 				GCC_PREPROCESSOR_DEFINITIONS = (
+					"SBAT_RUST_$(SBAT_RUST)=1",
 					"MODULE_VERSION=$(MODULE_VERSION)",
 					"PRODUCT_NAME=$(PRODUCT_NAME)",
 					"$(inherited)",
@@ -2252,7 +2280,10 @@
 					"-target",
 					"i386-apple-macos10.4",
 				);
-				OTHER_LDFLAGS = "-static";
+				OTHER_LDFLAGS = (
+					"-static",
+					"$(PROJECT_DIR)/SMCBatteryCoreRust/target/obj/sbat_core.o",
+				);
 				"OTHER_LDFLAGS[arch=ACID32]" = (
 					"-static",
 					"-target",
@@ -2261,6 +2292,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = ru.usrsse2.SMCBatteryManager;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				VALID_ARCHS = "x86_64 ACID32";
+				SBAT_RUST = YES;
 				WRAPPER_EXTENSION = kext;
 			};
 			name = Debug;
@@ -2275,6 +2307,7 @@
 				DEPLOYMENT_POSTPROCESSING = NO;
 				GCC_ENABLE_FLOATING_POINT_LIBRARY_CALLS = NO;
 				GCC_PREPROCESSOR_DEFINITIONS = (
+					"SBAT_RUST_$(SBAT_RUST)=1",
 					"MODULE_VERSION=$(MODULE_VERSION)",
 					"PRODUCT_NAME=$(PRODUCT_NAME)",
 				);
@@ -2330,7 +2363,10 @@
 					"-target",
 					"i386-apple-macos10.4",
 				);
-				OTHER_LDFLAGS = "-static";
+				OTHER_LDFLAGS = (
+					"-static",
+					"$(PROJECT_DIR)/SMCBatteryCoreRust/target/obj/sbat_core.o",
+				);
 				"OTHER_LDFLAGS[arch=ACID32]" = (
 					"-static",
 					"-target",
@@ -2340,6 +2376,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRIP_STYLE = "non-global";
 				VALID_ARCHS = "x86_64 ACID32";
+				SBAT_RUST = YES;
 				WRAPPER_EXTENSION = kext;
 			};
 			name = Release;

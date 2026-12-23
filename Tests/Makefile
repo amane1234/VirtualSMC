@@ -1,6 +1,7 @@
 # Host tests of VirtualSMCCoreRust against the C++ it replaced (PmioReference.hpp, from the master branch).
 #   make -C Tests test                 # needs cargo (rustup) on PATH
 #   make -C Tests test CASES=200000
+#   make -C Tests test_superio test_battery   # the SuperIO and battery cores
 CXX ?= c++
 CASES ?= 20000
 # alignment: the original reads the key from its byte buffer through an SMC_KEY pointer (unaligned, fine on x86)
@@ -38,18 +39,38 @@ test_superio: build/superio_diff
 	cd ../SMCSuperIOCoreRust && cargo test --lib
 	CASES=$(CASES) ./build/superio_diff
 
-build/battery_trust: BatteryTrust.cpp ../Sensors/SMCBatteryManager/BatteryManagerState.hpp
-	mkdir -p build
-	$(CXX) $(CXXFLAGS) BatteryTrust.cpp -o $@
+SBAT = ../Sensors/SMCBatteryManager
+SBAT_FUNCTIONS = grep -o 'sbat_[a-z_]*(' $(SBAT)/kern_sbat_core.h | tr -d '(' | sort -u
 
-test_battery: build/battery_trust
-	./build/battery_trust
+build/sbat-object: $(wildcard ../SMCBatteryCoreRust/src/*.rs) ../SMCBatteryCoreRust/build-object.sh
+	cd ../SMCBatteryCoreRust && ./build-object.sh
+	mkdir -p build && touch $@
+
+# kern_sbat_core.cpp under ref_ names, so that it links next to the Rust object
+build/ref_sbat_names.h: $(SBAT)/kern_sbat_core.h
+	mkdir -p build
+	$(SBAT_FUNCTIONS) | sed 's/.*/#define & ref_&/' > $@
+
+build/ref_sbat_decls.h: $(SBAT)/kern_sbat_core.h
+	mkdir -p build
+	$(SBAT_FUNCTIONS) | sed 's/.*/extern "C" decltype(&) ref_&;/' > $@
+
+build/sbat_ref.o: $(SBAT)/kern_sbat_core.cpp $(SBAT)/kern_sbat_core.h $(SBAT)/BatteryManagerState.hpp build/ref_sbat_names.h
+	$(CXX) $(CXXFLAGS) -include build/ref_sbat_names.h -c $< -o $@
+
+build/battery_diff: BatteryDiff.cpp build/sbat_ref.o build/ref_sbat_decls.h build/sbat-object
+	$(CXX) $(CXXFLAGS) -Ibuild BatteryDiff.cpp build/sbat_ref.o ../SMCBatteryCoreRust/target/obj/sbat_core.o -o $@
+
+# SMCBatteryCoreRust against kern_sbat_core.cpp
+test_battery: build/battery_diff
+	cd ../SMCBatteryCoreRust && cargo test --lib
+	CASES=$(CASES) ./build/battery_diff
 
 test: build/pmio_diff
 	cd ../VirtualSMCCoreRust && cargo test --lib
 	CASES=$(CASES) ./build/pmio_diff
 
 clean:
-	rm -rf build ../VirtualSMCCoreRust/target ../SMCSuperIOCoreRust/target
+	rm -rf build ../VirtualSMCCoreRust/target ../SMCSuperIOCoreRust/target ../SMCBatteryCoreRust/target
 
 .PHONY: all test test_superio test_battery clean

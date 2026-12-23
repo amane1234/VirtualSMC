@@ -6,7 +6,6 @@
 //
 
 #include "ACPIBattery.hpp"
-#include <IOKit/battery/AppleSmartBatteryCommands.h>
 #include <Headers/kern_util.hpp>
 #include <Headers/kern_compat.hpp>
 
@@ -52,124 +51,47 @@ bool ACPIBattery::getBatteryInfo(BatteryInfo &bi, bool extended) {
 		return false;
 	}
 
-	if (extended) {
-		if (getNumberFromArray(info, BIXPowerUnit) == 0)
-			bi.state.powerUnitIsWatt = true;
-		bi.designCapacity               = getNumberFromArray(info, BIXDesignCapacity);
-		bi.state.lastFullChargeCapacity = getNumberFromArray(info, BIXLastFullChargeCapacity);
-		bi.technology                   = getNumberFromArray(info, BIXBatteryTechnology);
-		bi.state.designVoltage          = getNumberFromArray(info, BIXDesignVoltage);
-		bi.state.designCapacityWarning  = getNumberFromArray(info, BIXDesignCapacityOfWarning);
-		bi.state.designCapacityLow      = getNumberFromArray(info, BIXDesignCapacityOfLow);
-		bi.cycle                        = getNumberFromArray(info, BIXCycleCount);
-		getStringFromArray(info, BIXModelNumber, bi.deviceName, BatteryInfo::MaxStringLen);
-		getStringFromArray(info, BIXSerialNumber, bi.serial, BatteryInfo::MaxStringLen);
-		getStringFromArray(info, BIXBatteryType, bi.batteryType, BatteryInfo::MaxStringLen);
-		getStringFromArray(info, BIXOEMInformation, bi.manufacturer, BatteryInfo::MaxStringLen);
-	} else {
-		if (getNumberFromArray(info, BIFPowerUnit) == 0)
-			bi.state.powerUnitIsWatt = true;
-		bi.designCapacity               = getNumberFromArray(info, BIFDesignCapacity);
-		bi.state.lastFullChargeCapacity = getNumberFromArray(info, BIFLastFullChargeCapacity);
-		bi.technology                   = getNumberFromArray(info, BIFBatteryTechnology);
-		bi.state.designVoltage          = getNumberFromArray(info, BIFDesignVoltage);
-		bi.state.designCapacityWarning  = getNumberFromArray(info, BIFDesignCapacityOfWarning);
-		bi.state.designCapacityLow      = getNumberFromArray(info, BIFDesignCapacityOfLow);
-		getStringFromArray(info, BIFModelNumber, bi.deviceName, BatteryInfo::MaxStringLen);
-		getStringFromArray(info, BIFSerialNumber, bi.serial, BatteryInfo::MaxStringLen);
-		getStringFromArray(info, BIFBatteryType, bi.batteryType, BatteryInfo::MaxStringLen);
-		getStringFromArray(info, BIFOEMInformation, bi.manufacturer, BatteryInfo::MaxStringLen);
-	}
+	uint32_t numbers[SBAT_INFO_NUMBERS];
+	for (uint32_t i = 0; i < SBAT_INFO_NUMBERS; i++)
+		numbers[i] = getNumberFromArray(info, i);
+	sbat_parse_info(&bi, numbers, extended);
+
+	getStringFromArray(info, extended ? BIXModelNumber : BIFModelNumber, bi.deviceName, BatteryInfo::MaxStringLen);
+	getStringFromArray(info, extended ? BIXSerialNumber : BIFSerialNumber, bi.serial, BatteryInfo::MaxStringLen);
+	getStringFromArray(info, extended ? BIXBatteryType : BIFBatteryType, bi.batteryType, BatteryInfo::MaxStringLen);
+	getStringFromArray(info, extended ? BIXOEMInformation : BIFOEMInformation, bi.manufacturer, BatteryInfo::MaxStringLen);
 
 	info->release();
 
 	if (supplementConfig < 0) {
 		OSObject *supplement = nullptr;
-		uint32_t res;
 		supplementConfig = 0;
 		if (device->evaluateObject(AcpiBatteryInfoSup, &supplement) != kIOReturnSuccess) {
 			DBGLOG("acpib", "supplement info not available");
 		} else {
 			OSArray *extra = OSDynamicCast(OSArray, supplement);
 			if (extra) {
-				res = getNumberFromArray(extra, BISConfig);
-				if (res != BatteryInfo::ValueUnknown)
-					supplementConfig = static_cast<int32_t>(res & INT32_MAX); // negative means not read yet
-				if (supplementConfig > 0) {
-					if (supplementConfig & (1U << BISManufactureDate)) {
-						res = getNumberFromArray(extra, BISManufactureDate);
-						if (res < (((2100U - 1980U) & 0x7FU) << 9U)) {
-							bi.manufactureDate = res;
-						} else {
-							SYSLOG("acpib", "invalid supplement info for ManufactureDate (%x)", res);
-							supplementConfig &= ~(1U << BISManufactureDate);
-						}
-					}
-					if (supplementConfig & (1U << BISPackLotCode)) {
-						res = getNumberFromArray(extra, BISPackLotCode);
-						if (res < UINT16_MAX) {
-							bi.batteryManufacturerData.PackLotCode = OSSwapHostToBigInt16(res);
-						} else {
-							SYSLOG("acpib", "invalid supplement info for PackLotCode (%x)", res);
-							supplementConfig &= ~(1U << BISPackLotCode);
-						}
-					}
-					if (supplementConfig & (1U << BISPCBLotCode)) {
-						res = getNumberFromArray(extra, BISPCBLotCode);
-						if (res < UINT16_MAX) {
-							bi.batteryManufacturerData.PCBLotCode = OSSwapHostToBigInt16(res);
-						} else {
-							SYSLOG("acpib", "invalid supplement info for PCBLotCode (%x)", res);
-							supplementConfig &= ~(1U << BISPCBLotCode);
-						}
-					}
-					if (supplementConfig & (1U << BISFirmwareVersion)) {
-						res = getNumberFromArray(extra, BISFirmwareVersion);
-						if (res < UINT16_MAX) {
-							bi.batteryManufacturerData.FirmwareVersion = OSSwapHostToBigInt16(res);
-						} else {
-							SYSLOG("acpib", "invalid supplement info for FirmwareVersion (%x)", res);
-							supplementConfig &= ~(1U << BISFirmwareVersion);
-						}
-					}
-					if (supplementConfig & (1U << BISHardwareVersion)) {
-						res = getNumberFromArray(extra, BISHardwareVersion);
-						if (res < UINT16_MAX) {
-							bi.batteryManufacturerData.HardwareVersion = OSSwapHostToBigInt16(res);
-						} else {
-							SYSLOG("acpib", "invalid supplement info for HardwareVersion (%x)", res);
-							supplementConfig &= ~(1U << BISHardwareVersion);
-						}
-					}
-					if (supplementConfig & (1U << BISBatteryVersion)) {
-						res = getNumberFromArray(extra, BISBatteryVersion);
-						if (res < UINT16_MAX) {
-							bi.batteryManufacturerData.BatteryVersion = OSSwapHostToBigInt16(res);
-						} else {
-							SYSLOG("acpib", "invalid supplement info for BatteryVersion (%x)", res);
-							supplementConfig &= ~(1U << BISBatteryVersion);
-						}
-					}
-					if (supplementConfig & (1U << BSSAverageRate))
-						averageRateAvailable = true;
-					if (!(supplementConfig & (1U << BSSTemperatureSMBusOnly)))
-						bi.state.publishTemperatureKey = true;
-				}
+				uint32_t values[SBAT_SUP_NUMBERS];
+				for (uint32_t i = 0; i < SBAT_SUP_NUMBERS; i++)
+					values[i] = getNumberFromArray(extra, i);
+				auto rejected = sbat_parse_supplement_info(&bi, values, &supplementConfig, &averageRateAvailable);
+				for (uint32_t i = 0; i < SBAT_SUP_NUMBERS; i++)
+					if (rejected & (1U << i))
+						SYSLOG("acpib", "invalid supplement info element %u (%x)", i, values[i]);
 			}
 			OSSafeReleaseNULL(supplement);
 		}
 	}
 	DBGLOG("acpib", "supplement config %x", supplementConfig);
 
-	bi.validateData(id);
+	auto notes = sbat_finish_info(&bi, extended);
+	if (notes & SBAT_INFO_MAH_NOT_MWH)
+		SYSLOG("acpib", "battery %d reports mWh but uses mAh (%u)", id, bi.designCapacity);
+	if (notes & SBAT_INFO_LOW_DESIGN)
+		SYSLOG("acpib", "battery %d reports lower design capacity than maximum charged, now %u/%u", id,
+			   bi.designCapacity, bi.state.lastFullChargeCapacity);
 
-	if (!extended) {
-		// Assume battery designed for 1000 cycles
-		if (bi.designCapacity && bi.state.lastFullChargeCapacity)
-			bi.cycle = (bi.designCapacity - bi.state.lastFullChargeCapacity) * 1000 / bi.designCapacity;
-		else
-			bi.cycle = 0;
-	}
+	DBGLOG("acpib", "battery %d cycle count %u full charge capacity %u", id, bi.cycle, bi.state.lastFullChargeCapacity);
 
 	return true;
 }
@@ -204,84 +126,18 @@ bool ACPIBattery::updateRealTimeStatus(bool quickPoll) {
 
 	if (supplementConfig > 0) {
 		OSObject *supplement = nullptr;
-		uint32_t res;
 		if (device->evaluateObject(AcpiBatteryStatusSup, &supplement) != kIOReturnSuccess) {
 			DBGLOG("acpib", "supplement status not available");
 		} else {
 			OSArray *extra = OSDynamicCast(OSArray, supplement);
 			if (extra) {
-				if (supplementConfig & (1U << BSSTemperature)) {
-					res = getNumberFromArray(extra, BSSTemperature - BISPackSize);
-					if (res != 0 && res < UINT16_MAX) {
-						st.temperatureDecikelvin = res;
-						if (st.publishTemperatureKey)
-							st.temperature = ((double) res - 2731) / 10;
-					} else {
-						SYSLOG("acpib", "invalid supplement info for Temperature (%u)", res);
-						supplementConfig &= ~(1U << BSSTemperature);
-						st.publishTemperatureKey = false;
-					}
-				}
-				if (supplementConfig & (1U << BSSTimeToFull)) {
-					res = getNumberFromArray(extra, BSSTimeToFull - BISPackSize);
-					if (res <= UINT16_MAX) {
-						st.timeToFullHW = res;
-						DBGLOG("acpib", "TimeToFull (%u)", st.timeToFullHW);
-					} else {
-						SYSLOG("acpib", "invalid supplement info for TimeToFull (%u)", res);
-						supplementConfig &= ~(1U << BSSTimeToFull);
-					}
-				}
-				if (supplementConfig & (1U << BSSTimeToEmpty)) {
-					res = getNumberFromArray(extra, BSSTimeToEmpty - BISPackSize);
-					if (res <= UINT16_MAX) {
-						st.averageTimeToEmptyHW = res;
-						DBGLOG("acpib", "TimeToEmpty (%u)", st.averageTimeToEmptyHW);
-					} else {
-						SYSLOG("acpib", "invalid supplement info for TimeToEmpty (%u)", res);
-						supplementConfig &= ~(1U << BSSTimeToEmpty);
-					}
-				}
-				if (supplementConfig & (1U << BSSChargeLevel)) {
-					res = getNumberFromArray(extra, BSSChargeLevel - BISPackSize);
-					if (res <= 100) {
-						st.chargeLevel = res;
-						DBGLOG("acpib", "ChargeLevel (%u)", st.chargeLevel);
-					} else {
-						SYSLOG("acpib", "invalid supplement info for ChargeLevel (%u)", res);
-						supplementConfig &= ~(1U << BSSChargeLevel);
-						st.chargeLevel = 0; // let BRSC calculate it again
-					}
-				}
-				if (supplementConfig & (1U << BSSAverageRate)) {
-					res = getNumberFromArray(extra, BSSAverageRate - BISPackSize);
-					if (res <= UINT16_MAX) {
-						st.signedAverageRateHW = (int16_t) res;
-						DBGLOG("acpib", "AverageRate (%d)", st.signedAverageRateHW);
-					} else {
-						SYSLOG("acpib", "invalid supplement info for AverageRate (%d)", res);
-						supplementConfig &= ~(1U << BSSAverageRate);
-						averageRateAvailable = false;
-					}
-				}
-				if (supplementConfig & (1U << BSSChargingCurrent)) {
-					res = getNumberFromArray(extra, BSSChargingCurrent - BISPackSize);
-					if (res <= UINT16_MAX) {
-						st.chargingCurrent = res;
-					} else {
-						SYSLOG("acpib", "invalid supplement info for ChargingCurrent (%d)", res);
-						supplementConfig &= ~(1U << BSSChargingCurrent);
-					}
-				}
-				if (supplementConfig & (1U << BSSChargingVoltage)) {
-					res = getNumberFromArray(extra, BSSChargingVoltage - BISPackSize);
-					if (res <= UINT16_MAX) {
-						st.chargingVoltage = res;
-					} else {
-						SYSLOG("acpib", "invalid supplement info for ChargingVoltage (%d)", res);
-						supplementConfig &= ~(1U << BSSChargingVoltage);
-					}
-				}
+				uint32_t values[SBAT_SUP_NUMBERS];
+				for (uint32_t i = 0; i < SBAT_SUP_NUMBERS; i++)
+					values[i] = getNumberFromArray(extra, i);
+				auto rejected = sbat_parse_supplement_status(&st, values, &supplementConfig, &averageRateAvailable);
+				for (uint32_t i = 0; i < SBAT_SUP_NUMBERS; i++)
+					if (rejected & (1U << i))
+						SYSLOG("acpib", "invalid supplement status element %u (%u)", i, values[i]);
 			}
 		}
 		// supplement is null when _BSS could not be evaluated (e.g. EC busy right after wake):
@@ -289,155 +145,18 @@ bool ACPIBattery::updateRealTimeStatus(bool quickPoll) {
 		OSSafeReleaseNULL(supplement);
 	}
 
-	// supplementConfig is negative until the supplement info was read, which must not look like all bits set
-	const uint32_t supplementBits = supplementConfig > 0 ? static_cast<uint32_t>(supplementConfig) : 0;
-
-	st.state = getNumberFromArray(status, BSTState);
-	st.presentRate = getNumberFromArray(status, BSTPresentRate);
-	// With a present rate from _BST, quick polling only refreshes values that the ACPI notification
-	// already refreshed; it is needed for the capacity-delta rate estimate below. Stored in the state
-	// below, which is published under batteryInfoLock (the battery manager's stateLock).
-	st.presentRateFromHardware = st.presentRate != 0 && st.presentRate != BatteryInfo::ValueUnknown &&
-		st.presentRate <= BatteryInfo::ValueMax;
-	st.remainingCapacity = getNumberFromArray(status, BSTRemainingCapacity);
-	st.presentVoltage = getNumberFromArray(status, BSTPresentVoltage);
-	if (st.powerUnitIsWatt) {
-		// Leave unknown values (0xFFFFFFFF) as they are, so the fallbacks below recognise them;
-		// converting them overflowed into an arbitrary rate/capacity
-		auto toMAh = [&st](uint32_t value) {
-			return (st.designVoltage && value != BatteryInfo::ValueUnknown && value <= BatteryInfo::ValueMax) ?
-				static_cast<uint32_t>(static_cast<uint64_t>(value) * 1000 / st.designVoltage) : value;
-		};
-		st.presentRate = toMAh(st.presentRate);
-		st.remainingCapacity = toMAh(st.remainingCapacity);
-	}
-
-	const bool remainingCapacityKnown = st.remainingCapacity != 0 && st.remainingCapacity <= BatteryInfo::ValueMax;
-
-	// Sometimes this value can be either reported incorrectly or miscalculated
-	// and exceed the actual capacity. Simply workaround it by capping the value.
-	// REF: https://github.com/acidanthera/bugtracker/issues/565
-	if (st.remainingCapacity > st.lastFullChargeCapacity)
-		st.remainingCapacity = st.lastFullChargeCapacity;
-
-	// Average rate calculation
-	if (supplementBits & (1U << BSSAverageRate)) {
-		st.averageRate = st.signedAverageRateHW < 0 ? -st.signedAverageRateHW : st.signedAverageRateHW;
-	} else {
-		if (!st.presentRate || (st.presentRate == BatteryInfo::ValueUnknown)) {
-			// Without two known readings the difference is the whole capacity and not a rate
-			uint32_t delta = 0;
-			if (remainingCapacityKnown && st.lastRemainingCapacity != 0)
-				delta = (st.remainingCapacity > st.lastRemainingCapacity ?
-						 st.remainingCapacity - st.lastRemainingCapacity :
-						 st.lastRemainingCapacity - st.remainingCapacity);
-			uint32_t interval = quickPoll ? 3600 / (QuickPollInterval / 1000) : 3600 / (NormalPollInterval / 1000);
-			st.presentRate = delta * interval;
-		}
-
-		if (!st.averageRate) {
-			st.averageRate = st.presentRate;
-		} else {
-			st.averageRate += st.presentRate;
-			st.averageRate >>= 1;
-		}
-
-		uint32_t highAverageBound = st.presentRate * (100 + AverageBoundPercent) / 100;
-		uint32_t lowAverageBound  = st.presentRate * (100 - AverageBoundPercent) / 100;
-		if (st.averageRate > highAverageBound)
-			st.averageRate = highAverageBound;
-		if (st.averageRate < lowAverageBound)
-			st.averageRate = lowAverageBound;
-	}
-
-	// Remaining capacity
-	if (!st.remainingCapacity || st.remainingCapacity == BatteryInfo::ValueUnknown) {
-		SYSLOG("acpib", "battery %d has no remaining capacity reported (%u)", id, st.remainingCapacity);
-		// Invalid or zero capacity is not allowed and will lead to boot failure, hack 1 here.
-		st.remainingCapacity = st.averageTimeToEmpty = st.runTimeToEmpty = 1;
-	} else {
-		if (supplementBits & (1U << BSSTimeToEmpty))
-			st.averageTimeToEmpty = st.averageTimeToEmptyHW;
-		else
-			st.averageTimeToEmpty = st.averageRate ? 60 * st.remainingCapacity / st.averageRate : 60 * st.remainingCapacity;
-		st.runTimeToEmpty = st.presentRate ? 60 * st.remainingCapacity / st.presentRate : 60 * st.remainingCapacity;
-	}
-
-	// Voltage
-	if (!st.presentVoltage || st.presentVoltage == BatteryInfo::ValueUnknown)
-		st.presentVoltage = st.designVoltage;
-
-	// Check battery state
-	bool bogus = false;
-	switch (st.state & BSTStateMask) {
-		case BSTNotCharging: {
-			if (!st.batteryIsFull) {
-				DBGLOG("acpib", "battery %d full, need stats update", id);
-				st.needUpdate = true;
-			} else {
-				DBGLOG("acpib", "battery %d full", id);
-			}
-			st.calculatedACAdapterConnected = true;
-			st.batteryIsFull = true;
-			st.chargingCurrent = 0;
-			st.timeToFull = 0;
-			st.signedPresentRate = st.presentRate;
-			st.signedAverageRate = st.averageRate;
-			break;
-		}
-		case BSTDischarging: {
-			if (st.calculatedACAdapterConnected) {
-				DBGLOG("acpib", "battery %d discharging, need stats update", id);
-				st.needUpdate = true;
-			} else {
-				DBGLOG("acpib", "battery %d discharging", id);
-			}
-			st.calculatedACAdapterConnected = false;
-			st.batteryIsFull = false;
-			st.chargingCurrent = 0;
-			st.timeToFull = 0;
-			st.signedPresentRate = -st.presentRate;
-			st.signedAverageRate = -st.averageRate;
-			break;
-		}
-		case BSTCharging: {
-			DBGLOG("acpib", "battery %d charging", id);
-			st.calculatedACAdapterConnected = true;
-			st.batteryIsFull = false;
-			if (supplementBits & (1U << BSSTimeToFull)) {
-				st.timeToFull = st.timeToFullHW;
-			} else {
-				int diff = st.remainingCapacity < st.lastFullChargeCapacity ? st.lastFullChargeCapacity - st.remainingCapacity : 0;
-				st.timeToFull = 60 * diff;
-				if (st.averageRate != 0)
-					st.timeToFull /= st.averageRate;
-			}
-			st.signedPresentRate = st.presentRate;
-			st.signedAverageRate = st.averageRate;
-			break;
-		}
-		default: {
-			SYSLOG("acpib", "bogus status data from battery %d (%x)", id, st.state);
-			st.batteryIsFull = false;
-			bogus = true;
-			break;
-		}
-	}
-
-	st.lastRemainingCapacity = remainingCapacityKnown ? st.remainingCapacity : 0;
-
-	// bool warning  = st.remainingCapacity <= st.designCapacityWarning || st.runTimeToEmpty < 10;
-	bool critical = st.remainingCapacity <= st.designCapacityLow || st.runTimeToEmpty < 5;
-	if (st.state & BSTCritical) {
+	uint32_t bst[SBAT_BST_NUMBERS];
+	for (uint32_t i = 0; i < SBAT_BST_NUMBERS; i++)
+		bst[i] = getNumberFromArray(status, i);
+	// Stored in the state below, which is published under batteryInfoLock (the battery manager's stateLock)
+	auto notes = sbat_update_status(&st, bst, supplementConfig, quickPoll);
+	if (notes & SBAT_STATUS_NO_CAPACITY)
+		SYSLOG("acpib", "battery %d has no remaining capacity reported (%u)", id, bst[2]);
+	if (st.bogus)
+		SYSLOG("acpib", "bogus status data from battery %d (%x)", id, st.state);
+	if (st.state & SBAT_BST_CRITICAL)
 		DBGLOG("acpib", "battery %d is in critical state", id);
-		critical = true;
-	}
-
-	// When we report battery failure, AppleSmartBatteryManager sets isCharging=false.
-	// So we don't report battery failure when it's charging.
-	st.bad = (st.state & BSTStateMask) != BSTCharging && st.lastFullChargeCapacity < 2 * st.designCapacityWarning;
-	st.bogus = bogus;
-	st.critical = critical;
+	DBGLOG("acpib", "battery %d state %x, needs stats update %d", id, st.state, st.needUpdate);
 
 	acpi->release();
 
@@ -445,8 +164,7 @@ bool ACPIBattery::updateRealTimeStatus(bool quickPoll) {
 	batteryInfo->state = st;
 	IOSimpleLockUnlock(batteryInfoLock);
 
-	// one more poll when a stats update is needed but already full
-	return (st.needUpdate ? false : st.batteryIsFull);
+	return (notes & SBAT_STATUS_FULL) != 0;
 }
 
 bool ACPIBattery::updateStaticStatus(bool *calculatedACAdapterConnection) {
@@ -481,28 +199,11 @@ bool ACPIBattery::updateStaticStatus(bool *calculatedACAdapterConnection) {
 			BatteryInfo old = *batteryInfo;
 			IOSimpleLockUnlock(batteryInfoLock);
 
-			// Supplement info is only read once per battery, so it has to survive the refresh
-			auto keepSupplement = [this, &old](BatteryInfo &info) {
-				if (supplementConfig >= 0) {
-					info.manufactureDate = old.manufactureDate;
-					info.batteryManufacturerData = old.batteryManufacturerData;
-					info.state.publishTemperatureKey = old.state.publishTemperatureKey;
-				}
-			};
-
 			BatteryInfo bi;
-			// Keep the real time state on refresh. Otherwise the keys report an empty battery until the next
-			// status update, and a full battery looks newly full and asks for a refresh again on every poll.
-			if (old.connected) {
-				bi.state = old.state;
-				bi.state.needUpdate = false;
-				bi.state.powerUnitIsWatt = false;
-			}
-			keepSupplement(bi);
-			bi.connected = true;
+			sbat_prepare_refresh(&bi, &old, supplementConfig);
 			if (!getBatteryInfo(bi, true) && !getBatteryInfo(bi, false)) {
 				bi = BatteryInfo{};
-				keepSupplement(bi);
+				sbat_keep_supplement(&bi, &old, supplementConfig);
 			}
 
 			if (calculatedACAdapterConnection)
@@ -525,34 +226,4 @@ bool ACPIBattery::updateStaticStatus(bool *calculatedACAdapterConnection) {
 	if (calculatedACAdapterConnection) *calculatedACAdapterConnection = false;
 	IOSimpleLockUnlock(batteryInfoLock);
 	return false;
-}
-
-uint16_t ACPIBattery::calculateBatteryStatus() {
-	uint16_t value = 0;
-	if (batteryInfo->connected) {
-		value = kBInitializedStatusBit;
-		auto st = batteryInfo->state.state;
-		if (st & BSTDischarging)
-			value |= kBDischargingStatusBit;
-		if (st & BSTCritical)
-			value |= kBFullyDischargedStatusBit;
-		if ((st & BSTStateMask) == BSTNotCharging) {
-			if (batteryInfo->state.lastFullChargeCapacity > 0 &&
-				batteryInfo->state.lastFullChargeCapacity != BatteryInfo::ValueUnknown &&
-				batteryInfo->state.lastFullChargeCapacity <= BatteryInfo::ValueMax &&
-				batteryInfo->state.remainingCapacity > 0 &&
-				batteryInfo->state.remainingCapacity != BatteryInfo::ValueUnknown &&
-				batteryInfo->state.remainingCapacity <= BatteryInfo::ValueMax &&
-				batteryInfo->state.remainingCapacity >= batteryInfo->state.lastFullChargeCapacity)
-				value |= kBFullyChargedStatusBit;
-			value |= kBTerminateChargeAlarmBit;
-		}
-
-		if (batteryInfo->state.bad) {
-			value |= kBTerminateChargeAlarmBit;
-			value |= kBTerminateDischargeAlarmBit;
-		}
-	}
-
-	return value;
 }

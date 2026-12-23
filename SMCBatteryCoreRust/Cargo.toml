@@ -1,0 +1,19 @@
+[package]
+name = "sbat_core"
+version = "0.1.0"
+edition = "2021"
+description = "SMCBatteryManager's battery calculations, verdicts and SMC/SMBus replies in no_std Rust with a C ABI"
+publish = false
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[profile.release]
+panic = "abort"
+lto = true
+opt-level = "s"
+codegen-units = 1
+overflow-checks = false
+
+[profile.dev]
+panic = "abort"

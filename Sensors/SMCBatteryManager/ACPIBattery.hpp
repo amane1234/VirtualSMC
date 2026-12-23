@@ -14,7 +14,7 @@
 #include <IOKit/pwr_mgt/IOPMPowerSource.h>
 #include <IOKit/pwr_mgt/RootDomain.h>
 #include <IOKit/IOTimerEventSource.h>
-#include "BatteryManagerState.hpp"
+#include "kern_sbat_core.h"
 
 class ACPIBattery {
 public:
@@ -25,54 +25,14 @@ public:
 	static constexpr const char *PnpDeviceIdBattery = "PNP0C0A";
 
 	/**
-	 *  Peak accuracy for average in percents
-	 */
-	static constexpr uint8_t AverageBoundPercent = 25;
-
-	/**
 	 *  Quick battery info refresh in milliseconds
 	 */
-	static constexpr uint32_t QuickPollInterval = 1000;
+	static constexpr uint32_t QuickPollInterval = SBAT_QUICK_POLL_MS;
 
 	/**
 	 *  Full battery info refresh in milliseconds
 	 */
-	static constexpr uint32_t NormalPollInterval = 60000;
-
-	/**
-	 *  Time to handle ACPI notification in milliseconds
-	 */
-	static constexpr uint32_t QuickPollPeriod = 60000;
-
-	/**
-	 *  Amount of quick polls to do on ACPI notification
-	 */
-	static constexpr uint32_t QuickPollCount = QuickPollPeriod / QuickPollInterval;
-
-	/**
-	 *  Amount of quick polls to do on ACPI notification when _BST reports a present rate.
-	 *  Dell firmware notifies the battery on most capacity changes, and every quick poll evaluates
-	 *  _STA, _PSR and _BST, each of which is a System Management Interrupt there. A short window still
-	 *  catches the charge state settling after the power source changes.
-	 */
-	static constexpr uint32_t QuickPollCountWithRate = 10000 / QuickPollInterval;
-
-	/**
-	 *  Battery status obtained from ACPI _BST
-	 */
-	enum {
-		/**
-		 Means that the battery is not charging and not discharging.
-		 It may happen when the battery is fully charged,
-		 or when AC adapter is connected but charging has not started yet,
-		 or when charging is limited to some percent in BIOS settings.
-		 */
-		BSTNotCharging  = 0,
-		BSTDischarging  = 1 << 0,
-		BSTCharging     = 1 << 1,
-		BSTCritical     = 1 << 2,
-		BSTStateMask    = BSTNotCharging | BSTDischarging | BSTCharging,
-	};
+	static constexpr uint32_t NormalPollInterval = SBAT_NORMAL_POLL_MS;
 
 	/**
 	 *  Reference to shared lock for refreshing battery info
@@ -115,13 +75,6 @@ public:
 	 */
 	bool updateStaticStatus(bool *calculatedACAdapterConnection=nullptr);
 	
-	/**
-	 * Calculate value for B0St SMC key and corresponding SMBus command
-	 *
-	 *  @return value
-	 */
-	uint16_t calculateBatteryStatus();
-
 	/**
 	 *  Supplement info config
 	 */
@@ -212,47 +165,6 @@ private:
 		BIXOEMInformation,
 	};
 
-	/**
-	 *  Battery Real-time Information pack layout
-	 */
-	enum {
-		BSTState,
-		BSTPresentRate,
-		BSTRemainingCapacity,
-		BSTPresentVoltage
-	};
-
-	/**
-	 *  Maximum size of single supplement pack, minus 1 for the status pack
-	 */
-	static constexpr uint8_t BISPackSize = 0x10;
-
-	/**
-	 *  Battery Information Supplement pack layout
-	 */
-	enum {
-		BISConfig,
-		BISManufactureDate,
-		BISPackLotCode,
-		BISPCBLotCode,
-		BISFirmwareVersion,
-		BISHardwareVersion,
-		BISBatteryVersion
-	};
-
-	/**
-	 *  Battery Status Supplement pack layout
-	 */
-	enum {
-		BSSTemperature = BISPackSize,
-		BSSTimeToFull,
-		BSSTimeToEmpty,
-		BSSChargeLevel,
-		BSSAverageRate,
-		BSSChargingCurrent,
-		BSSChargingVoltage,
-		BSSTemperatureSMBusOnly
-	};
 };
 
 #endif /* ACPIBattery_hpp */

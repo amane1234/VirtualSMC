@@ -105,7 +105,7 @@ public:
 	 *
 	 *  Takes stateLock, so it must not be called with stateLock held.
 	 *
-	 *  @return QuickPollCountWithRate when every battery reports a present rate, QuickPollCount otherwise
+	 *  @return SBAT_QUICK_POLL_WITH_RATE when every battery reports a present rate, SBAT_QUICK_POLL_COUNT otherwise
 	 */
 	uint32_t notificationQuickPollCount();
 	
@@ -116,20 +116,6 @@ public:
 	 */
 	bool adaptersConnected();
 	
-	/**
-	 *  Checks whether the batteries are full, must be guarded by stateLock
-	 *
-	 *  @return true on success
-	 */
-	bool batteriesAreFull();
-
-	/**
-	 *  Checks whether any adapter is connected, must be guarded by stateLock
-	 *
-	 *  @return true on success
-	 */
-	bool externalPowerConnected();
-
 	/**
 	 *  Allocate battery manager instance, can only be called once
 	 */
@@ -144,15 +130,6 @@ public:
 		return instance;
 	}
 	
-	/**
-	 *  Calculate battery status in AlarmWarning format
-	 *
-	 *  @param  index battery index
-	 *
-	 *  @return calculated value
-	 */
-	uint16_t calculateBatteryStatus(size_t index);
-
 	/**
 	 *  Last access time by SMCSMBusController
 	 */

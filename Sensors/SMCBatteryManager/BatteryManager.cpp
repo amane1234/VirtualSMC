@@ -12,48 +12,6 @@ BatteryManager *BatteryManager::instance = nullptr;
 
 OSDefineMetaClassAndStructors(BatteryManager, OSObject)
 
-void BatteryInfo::validateData(int32_t id) {
-	// ACPI reports unknown values as 0xFFFFFFFF. They must not go through the unit conversion below
-	// (the multiplication overflowed into an arbitrary value), and unknown warning/low thresholds are
-	// treated as absent: an unknown warning capacity used to mark every battery as bad (BBAD), since
-	// lastFullChargeCapacity < 2 * 0xFFFFFFFF is always true.
-	auto known = [](uint32_t value) { return value != ValueUnknown && value <= ValueMax; };
-	if (!state.designVoltage || !known(state.designVoltage))
-		state.designVoltage = DummyVoltage;
-	if (!known(state.designCapacityWarning))
-		state.designCapacityWarning = 0;
-	if (!known(state.designCapacityLow))
-		state.designCapacityLow = 0;
-	if (state.powerUnitIsWatt) {
-		auto mV = state.designVoltage;
-		auto toMAh = [mV, &known](uint32_t value) {
-			return known(value) ? static_cast<uint32_t>(static_cast<uint64_t>(value) * 1000 / mV) : value;
-		};
-		DBGLOG("binfo", "battery %d design voltage %d,%03d", id, mV / 1000, mV % 1000);
-		if (known(designCapacity) && toMAh(designCapacity) < 900) {
-			SYSLOG("binfo", "battery %d reports mWh but uses mAh (%u)", id, designCapacity);
-			state.powerUnitIsWatt = false;
-		} else {
-			designCapacity = toMAh(designCapacity);
-			state.lastFullChargeCapacity = toMAh(state.lastFullChargeCapacity);
-			state.designCapacityWarning = toMAh(state.designCapacityWarning);
-			state.designCapacityLow = toMAh(state.designCapacityLow);
-		}
-	}
-
-	if (designCapacity < state.lastFullChargeCapacity) {
-		SYSLOG("binfo", "battery %d reports lower design capacity than maximum charged (%u/%u)", id,
-			   designCapacity, state.lastFullChargeCapacity);
-		if (state.lastFullChargeCapacity < ValueMax) {
-			auto temp = designCapacity;
-			designCapacity = state.lastFullChargeCapacity;
-			state.lastFullChargeCapacity = temp;
-		}
-	}
-
-	DBGLOG("binfo", "battery %d cycle count %u remaining capacity %u", id, cycle, state.lastFullChargeCapacity);
-}
-
 void BatteryManager::checkDevices() {
 	if (timerEventSource == nullptr) {
 		DBGLOG("bmgr", "WTF timerEventSource is null");
@@ -91,23 +49,15 @@ void BatteryManager::checkDevices() {
 	}
 
 	// Adapters are read after the batteries, _BST is needed to judge a _PSR value following a wake
-	bool discharging = false, charging = false;
 	IOSimpleLockLock(stateLock);
-	for (uint32_t i = 0; i < batteriesCount; i++) {
-		if (batteriesConnection[i]) {
-			auto st = state.btInfo[i].state.state & ACPIBattery::BSTStateMask;
-			discharging |= st == ACPIBattery::BSTDischarging;
-			charging |= st == ACPIBattery::BSTCharging;
-		}
-	}
+	const bool onBattery = sbat_on_battery(&state, batteriesConnection, batteriesCount);
 	IOSimpleLockUnlock(stateLock);
 
-	const bool onBattery = discharging && !charging;
-	const bool ignoreAdapters = adapterTrust.ignore(onBattery);
+	const bool ignoreAdapters = sbat_trust_ignore(&adapterTrust, onBattery);
 	bool adapterReported = false;
 	for (uint32_t i = 0; i < adapterCount; i++)
 		adapterReported |= adapters[i].updateStatus(ignoreAdapters);
-	adapterTrust.update(adapterReported, onBattery, atomic_load_explicit(&quickPoll, memory_order_acquire) == 0);
+	sbat_trust_update(&adapterTrust, adapterReported, onBattery, atomic_load_explicit(&quickPoll, memory_order_acquire) == 0);
 	externalPowerConnected |= adapterReported && !ignoreAdapters;
 
 	// Safe to assume without batteries you need AC
@@ -124,15 +74,9 @@ void BatteryManager::checkDevices() {
 		DBGLOG("bmgr", "quick poll");
 		timerEventSource->setTimeoutMS(ACPIBattery::QuickPollInterval);
 	} else {
-		// Computed in 64 bits: as uint8_t, a delta of 256 s or more wrapped around and could look recent
-		uint64_t timerDelta = (getCurrentTimeNs() - lastAccess) / (1000000ULL * ACPIBattery::QuickPollInterval);
-		if (timerDelta < 55) {
-			DBGLOG("bmgr", "sync normal poll");
-			timerEventSource->setTimeoutMS(ACPIBattery::NormalPollInterval - static_cast<uint32_t>(2 + timerDelta) * ACPIBattery::QuickPollInterval);
-		} else {
-			DBGLOG("bmgr", "normal poll");
-			timerEventSource->setTimeoutMS(ACPIBattery::NormalPollInterval);
-		}
+		auto delay = sbat_poll_delay_ms(getCurrentTimeNs(), lastAccess);
+		DBGLOG("bmgr", "normal poll in %u ms", delay);
+		timerEventSource->setTimeoutMS(delay);
 	}
 }
 
@@ -155,14 +99,10 @@ bool BatteryManager::decrementQuickPoll() {
 }
 
 uint32_t BatteryManager::notificationQuickPollCount() {
-	if (batteriesCount == 0)
-		return ACPIBattery::QuickPollCount;
-	bool allRates = true;
 	IOSimpleLockLock(stateLock);
-	for (uint32_t i = 0; i < batteriesCount; i++)
-		allRates = allRates && state.btInfo[i].connected && state.btInfo[i].state.presentRateFromHardware;
+	auto count = sbat_quick_poll_count(&state, batteriesCount);
 	IOSimpleLockUnlock(stateLock);
-	return allRates ? ACPIBattery::QuickPollCountWithRate : ACPIBattery::QuickPollCount;
+	return count;
 }
 
 bool BatteryManager::findBatteries() {
@@ -384,57 +324,11 @@ void BatteryManager::start() {
 }
 
 bool BatteryManager::batteriesConnected() {
-	for (uint32_t i = 0; i < batteriesCount; i++)
-		if (state.btInfo[i].connected)
-			return true;
-	return false;
+	return sbat_batteries_connected(&state, batteriesCount);
 }
 
 bool BatteryManager::adaptersConnected() {
-	if (adapterCount) {
-		for (uint32_t i = 0; i < adapterCount; i++)
-			if (state.acInfo[i].connected)
-				return true;
-	}
-	else {
-		for (uint32_t i = 0; i < batteriesCount; i++)
-			if (state.btInfo[i].state.calculatedACAdapterConnected)
-				return true;
-	}
-	return false;
-}
-
-bool BatteryManager::batteriesAreFull() {
-	// I am not fully convinced we should assume that batteries are full when there are none, but so be it.
-	for (uint32_t i = 0; i < batteriesCount; i++)
-		if (state.btInfo[i].connected && (state.btInfo[i].state.state & ACPIBattery::BSTStateMask) != ACPIBattery::BSTNotCharging)
-			return false;
-	return true;
-}
-
-bool BatteryManager::externalPowerConnected() {
-	// Firstly try real adapters
-	for (uint32_t i = 0; i < adapterCount; i++)
-		if (state.acInfo[i].connected)
-			return true;
-
-	// Then try calculated adapters
-	bool hasBateries = false;
-	for (uint32_t i = 0; i < batteriesCount; i++) {
-		if (state.btInfo[i].connected) {
-			// Ignore calculatedACAdapterConnected when real adapters exist!
-			if (adapterCount == 0 && state.btInfo[i].state.calculatedACAdapterConnected)
-				return true;
-			hasBateries = true;
-		}
-	}
-
-	// Safe to assume without batteries you need AC
-	return hasBateries == false;
-}
-
-uint16_t BatteryManager::calculateBatteryStatus(size_t index) {
-	return batteries[index].calculateBatteryStatus();
+	return sbat_adapters_connected(&state, batteriesCount, adapterCount);
 }
 
 void BatteryManager::createShared() {

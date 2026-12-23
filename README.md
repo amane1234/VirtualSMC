@@ -18,7 +18,8 @@ English (Current)
 - Replaces hardware SMC it finds (to disable SMC entirely you need to flash a dedicated firmware)
 
 #### Building
-The SMC port I/O protocol (`SMCProtocolPMIO`) of the 64-bit (x86_64) VirtualSMC.kext is written in Rust in `VirtualSMCCoreRust` and is used by default; see `VirtualSMC/kern_vsmc_core.h`. The 32-bit (ACID32) slice and the sensor plugins use C++ only.  
+The SMC port I/O protocol (`SMCProtocolPMIO`) of the 64-bit (x86_64) VirtualSMC.kext is written in Rust in `VirtualSMCCoreRust` and is used by default; see `VirtualSMC/kern_vsmc_core.h`. The 32-bit (ACID32) slice and the other sensor plugins use C++ only, except as noted here.  
+SMCBatteryManager's battery calculations, power verdicts and SMC/SMBus replies are written in Rust in `SMCBatteryCoreRust` (x86_64, Debug and Release; see `Sensors/SMCBatteryManager/kern_sbat_core.h`). IOKit, ACPI and timers stay in C++. To build it with the C++ equivalent: `xcodebuild ... SBAT_RUST=NO`; tests: `make -C Tests test_battery`.  
 This needs [Rust](https://rustup.rs) with the `x86_64-apple-darwin` target (the build adds it with `rustup` when missing).  
 To build without Rust, with the original C++: `xcodebuild ... VSMC_RUST=NO`.  
 Host tests of the Rust code against the C++ it replaced: `make -C Tests test`.
