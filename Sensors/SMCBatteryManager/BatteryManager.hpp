@@ -219,6 +219,11 @@ private:
     bool prevExternalPowerConnected {false};
 
 	/**
+	 *  Distrust of the adapter status after wake, guarded by mainLock
+	 */
+	AdapterTrust adapterTrust {};
+
+	/**
 	 *  Handle notification about battery or AC adapter (dis)connection
 	 *
 	 *  @param messageType      kIOACPIMessageDeviceNotification

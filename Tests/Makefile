@@ -38,6 +38,13 @@ test_superio: build/superio_diff
 	cd ../SMCSuperIOCoreRust && cargo test --lib
 	CASES=$(CASES) ./build/superio_diff
 
+build/battery_trust: BatteryTrust.cpp ../Sensors/SMCBatteryManager/BatteryManagerState.hpp
+	mkdir -p build
+	$(CXX) $(CXXFLAGS) BatteryTrust.cpp -o $@
+
+test_battery: build/battery_trust
+	./build/battery_trust
+
 test: build/pmio_diff
 	cd ../VirtualSMCCoreRust && cargo test --lib
 	CASES=$(CASES) ./build/pmio_diff
@@ -45,4 +52,4 @@ test: build/pmio_diff
 clean:
 	rm -rf build ../VirtualSMCCoreRust/target ../SMCSuperIOCoreRust/target
 
-.PHONY: all test test_superio clean
+.PHONY: all test test_superio test_battery clean

@@ -75,9 +75,6 @@ void BatteryManager::checkDevices() {
 	quickPollDisabled = allAverageRates;
 
 	bool externalPowerConnected = false;
-	for (uint32_t i = 0; i < adapterCount; i++)
-		externalPowerConnected |= adapters[i].updateStatus();
-
 	bool batteriesAreFull = false;
 	if (batteriesConnected) {
 		batteriesAreFull = true;
@@ -91,10 +88,31 @@ void BatteryManager::checkDevices() {
 			if (!adapterCount && !externalPowerConnected)
 				externalPowerConnected |= calculatedACAdapterConnection[i];
 		}
-	} else {
-		// Safe to assume without batteries you need AC
-		externalPowerConnected = true;
 	}
+
+	// Adapters are read after the batteries, _BST is needed to judge a _PSR value following a wake
+	bool discharging = false, charging = false;
+	IOSimpleLockLock(stateLock);
+	for (uint32_t i = 0; i < batteriesCount; i++) {
+		if (batteriesConnection[i]) {
+			auto st = state.btInfo[i].state.state & ACPIBattery::BSTStateMask;
+			discharging |= st == ACPIBattery::BSTDischarging;
+			charging |= st == ACPIBattery::BSTCharging;
+		}
+	}
+	IOSimpleLockUnlock(stateLock);
+
+	const bool onBattery = discharging && !charging;
+	const bool ignoreAdapters = adapterTrust.ignore(onBattery);
+	bool adapterReported = false;
+	for (uint32_t i = 0; i < adapterCount; i++)
+		adapterReported |= adapters[i].updateStatus(ignoreAdapters);
+	adapterTrust.update(adapterReported, onBattery, atomic_load_explicit(&quickPoll, memory_order_acquire) == 0);
+	externalPowerConnected |= adapterReported && !ignoreAdapters;
+
+	// Safe to assume without batteries you need AC
+	if (!batteriesConnected)
+		externalPowerConnected = true;
 
 	if (!initialCheckDevices || externalPowerConnected != prevExternalPowerConnected) {
 		externalPowerNotify(externalPowerConnected);
@@ -251,6 +269,7 @@ IOReturn BatteryManager::acpiNotification(void *target, void *refCon, UInt32 mes
 
 void BatteryManager::wake() {
 	IOLockLock(mainLock);
+	adapterTrust.suspect = true;
 	checkDevices();
 	IOLockUnlock(mainLock);
 

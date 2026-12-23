@@ -116,6 +116,32 @@ struct ACAdapterInfo {
 };
 
 /**
+ *  Some firmware keeps returning the pre-sleep _PSR value after wake until the charger is replugged.
+ *  _BST stays correct, so after a wake an adapter report contradicting it is ignored until they agree.
+ *  Not applied otherwise: a weak adapter may legitimately discharge the battery while connected.
+ */
+struct AdapterTrust {
+	/**
+	 *  Set on wake
+	 */
+	bool suspect {false};
+
+	bool ignore(bool onBattery) const {
+		return suspect && onBattery;
+	}
+
+	/**
+	 *  @param reported   _PSR reports a connected adapter
+	 *  @param onBattery  _BST reports a discharging battery and no charging one
+	 *  @param settled    quick polling after the wake is over, the values had time to refresh
+	 */
+	void update(bool reported, bool onBattery, bool settled) {
+		if (settled && !(reported && onBattery))
+			suspect = false;
+	}
+};
+
+/**
  *  Aggregated battery manager state
  */
 struct BatteryManagerState {

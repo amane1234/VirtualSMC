@@ -9,7 +9,7 @@
 
 #include <Headers/kern_util.hpp>
 
-bool ACPIACAdapter::updateStatus() {
+bool ACPIACAdapter::updateStatus(bool ignoreConnected) {
 	UInt32 acpi = 0;
 	bool connected = false;
 	if (device->evaluateInteger(AcpiPowerSource, &acpi) == kIOReturnSuccess) {
@@ -18,7 +18,7 @@ bool ACPIACAdapter::updateStatus() {
 	}
 
 	IOSimpleLockLock(adapterInfoLock);
-	adapterInfo->connected = connected;
+	adapterInfo->connected = connected && !ignoreConnected;
 	IOSimpleLockUnlock(adapterInfoLock);
 
 	return connected;

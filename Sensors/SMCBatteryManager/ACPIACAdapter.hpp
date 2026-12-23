@@ -37,9 +37,11 @@ public:
 	/**
 	 *  Refresh adapter status
 	 *
-	 *  @return true if connected
+	 *  @param ignoreConnected  publish the adapter as disconnected regardless of _PSR
+	 *
+	 *  @return true if _PSR reports connected
 	 */
-	bool updateStatus();
+	bool updateStatus(bool ignoreConnected);
 
 private:
 	/**
