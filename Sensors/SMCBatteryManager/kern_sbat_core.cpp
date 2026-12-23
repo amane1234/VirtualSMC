@@ -2,8 +2,8 @@
 //  kern_sbat_core.cpp
 //  SMCBatteryManager
 //
-//  C++ implementation of kern_sbat_core.h, used where SMCBatteryCoreRust is not: the ACID32 slice, the Sanitize
-//  build and builds with SBAT_RUST=NO. It is also what Tests/BatteryDiff.cpp compares the Rust code with.
+//  C++ implementation of kern_sbat_core.h, used where SMCBatteryCoreRust is not: the ACID32 slice and builds with
+//  SBAT_RUST=NO. It is also what Tests/BatteryDiff.cpp compares the Rust code with.
 //
 //  Copyright © 2018 usrsse2. All rights reserved.
 //

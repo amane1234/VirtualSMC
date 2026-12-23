@@ -4,8 +4,8 @@
 //
 //  Everything SMCBatteryManager computes, parses or decides: ACPI battery values, the battery status, the
 //  external power verdict and the replies to SMC keys and SMBus requests. Implemented in Rust
-//  (SMCBatteryCoreRust, linked as target/obj/sbat_core.o into the x86_64 slice of the Debug and Release builds).
-//  The 32-bit (ACID32) slice, the Sanitize build and a build with SBAT_RUST=NO use kern_sbat_core.cpp. IOKit, ACPI, locks, timers and logging stay in the callers.
+//  (SMCBatteryCoreRust, linked as target/obj/sbat_core.o into the x86_64 slice).
+//  The 32-bit (ACID32) slice and a build with SBAT_RUST=NO use kern_sbat_core.cpp. IOKit, ACPI, locks, timers and logging stay in the callers.
 //  Tests/BatteryDiff.cpp compares the two.
 //
 //  No function here locks: the caller holds whatever guards the structures it passes.
