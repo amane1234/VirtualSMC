@@ -33,7 +33,8 @@ bool KERNELHOOKS::init()
 	
 	callbackKERNELHOOKS = this;
 
-	lilu.onKextLoadForce(kextList, kextListSize,
+	// The hooked IOBluetoothFamily functions are gone in macOS 13, since the Bluetooth stack is in the user space
+	lilu.onKextLoadForce(kextList, getKernelVersion() >= KernelVersion::Ventura ? 1 : kextListSize,
 	[](void *user, KernelPatcher &patcher, size_t index, mach_vm_address_t address, size_t size) {
 		callbackKERNELHOOKS->processKext(patcher, index, address, size);
 	}, this);
@@ -222,12 +223,11 @@ void KERNELHOOKS::processKext(KernelPatcher &patcher, size_t index, mach_vm_addr
 			{"__ZN23IOAudioEngineUserClient18performClientInputEjP22IOAudioClientBufferSet", IOAudioEngineUserClient_performClientInput, orgIOAudioEngineUserClient_performClientInput},
 			{"__ZN13IOAudioStream20processOutputSamplesEP19IOAudioClientBufferjjb", IOAudioStream_processOutputSamples, orgIOAudioStream_processOutputSamples}
 		};
-		patcher.routeMultiple(index, requests, address, size);
-		if (patcher.getError() == KernelPatcher::Error::NoError) {
+		// Lilu clears the error by itself, only the return value tells whether the routes are in place
+		if (patcher.routeMultiple(index, requests, address, size)) {
 			DBGLOG("sdell", "%s routed is successful", kextList[0].id);
 		} else {
-			SYSLOG("sdell", "failed to resolve at least one of symbols in %s, error = %d", kextList[0].id, patcher.getError());
-			patcher.clearError();
+			SYSLOG("sdell", "failed to route functions in %s", kextList[0].id);
 		}
 		
 		progressState |= ProcessingState::IOAudioFamilyRouted;
@@ -244,12 +244,11 @@ void KERNELHOOKS::processKext(KernelPatcher &patcher, size_t index, mach_vm_addr
 			{"__ZN33IOBluetoothL2CAPChannelUserClient24WriteAsyncAudioData_TrapEPvtyy", IOBluetoothL2CAPChannelUserClient_WriteAsyncAudioData_Trap, orgIOBluetoothL2CAPChannelUserClient_WriteAsyncAudioData_Trap},
 			{"__ZN33IOBluetoothL2CAPChannelUserClient23callBackAfterDataIsSentEP9IOServiceP23IOBluetoothL2CAPChanneliyy", IOBluetoothL2CAPChannelUserClient_callBackAfterDataIsSent, orgIOBluetoothL2CAPChannelUserClient_callBackAfterDataIsSent}
 		};
-		patcher.routeMultiple(index, requests, address, size);
-		if (patcher.getError() == KernelPatcher::Error::NoError) {
+		// Lilu clears the error by itself, only the return value tells whether the routes are in place
+		if (patcher.routeMultiple(index, requests, address, size)) {
 			DBGLOG("sdell", "%s routed is successful", kextList[1].id);
 		} else {
-			SYSLOG("sdell", "failed to resolve at least one of symbols in %s, error = %d", kextList[1].id, patcher.getError());
-			patcher.clearError();
+			SYSLOG("sdell", "failed to route functions in %s", kextList[1].id);
 		}
 		
 		progressState |= ProcessingState::IOBluetoothFamilyRouted;
