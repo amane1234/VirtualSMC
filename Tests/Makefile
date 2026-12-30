@@ -66,6 +66,12 @@ test_battery: build/battery_diff
 	cd ../SMCBatteryCoreRust && cargo test --lib
 	CASES=$(CASES) ./build/battery_diff
 
+# SMCDellSensors: the fan curve and the DPTF policy
+test_fancurve test_dptf:
+	mkdir -p build
+	$(CXX) $(CXXFLAGS) $(if $(filter test_dptf,$@),DptfTest.cpp,FanCurveTest.cpp) -o build/$@
+	./build/$@
+
 test: build/pmio_diff
 	cd ../VirtualSMCCoreRust && cargo test --lib
 	CASES=$(CASES) ./build/pmio_diff
@@ -73,4 +79,4 @@ test: build/pmio_diff
 clean:
 	rm -rf build ../VirtualSMCCoreRust/target ../SMCSuperIOCoreRust/target ../SMCBatteryCoreRust/target
 
-.PHONY: all test test_superio test_battery clean
+.PHONY: all test test_superio test_battery test_fancurve test_dptf clean

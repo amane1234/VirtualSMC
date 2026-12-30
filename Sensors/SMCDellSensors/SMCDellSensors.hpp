@@ -13,6 +13,7 @@
 #define SMCDellSensors_hpp
 
 #include "SMIMonitor.hpp"
+#include "Dptf.hpp"
 #include <IOKit/IOService.h>
 #include <IOKit/IOReportTypes.h>
 #include <IOKit/acpi/IOACPIPlatformDevice.h>
@@ -154,6 +155,44 @@ public:
 	
 	IOWorkLoop *workLoop {};
 	IOTimerEventSource *eventTimer {};
+
+private:
+	/**
+	 *  DPTF passive policy, see Dptf.hpp
+	 */
+	static constexpr uint32_t DptfPeriodMs {1000};
+	static constexpr uint32_t DptfWakeDelayMs {10000};
+	/**
+	 *  Length of the GDDV data of the boards the tables were taken from (BIFO 1, 14" UMA)
+	 */
+	static constexpr uint32_t DptfGddvLength {1429};
+
+	/**
+	 *  Find the ACPI devices and start the policy, only on firmware with the matching tables
+	 */
+	void startDptf();
+
+	/**
+	 *  One second of the policy, runs on the work loop
+	 */
+	void dptfTick();
+
+	IOTimerEventSource *dptfTimer {};
+	IOACPIPlatformDevice *ietm {};
+	IOACPIPlatformDevice *thermalSensors[Dptf::Cpu] {};	// skin, memory, SSD
+	IOMemoryMap *mmioLimit {};
+
+	// Only touched by dptfTick()
+	Dptf::State dptfState {};
+	uint32_t lastEnergy {0};
+	uint64_t lastEnergyTime {0};
+	bool energyValid {false};
+	uint64_t savedLimit {0};	// MSR_PKG_POWER_LIMIT before the policy wrote it
+	bool limitApplied {false};
+
+	// Set by the sleep handler
+	atomic_bool dptfSleeping = false;
+	atomic_bool dptfReset = false;
 };
 
 #endif /* SMCDellSensors_hpp */

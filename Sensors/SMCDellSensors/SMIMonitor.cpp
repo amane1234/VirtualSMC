@@ -283,7 +283,7 @@ void SMIMonitor::start() {
 void SMIMonitor::handlePowerOff() {
 	if (awake) {
 		ignore_new_smc_updates = true;
-		if (fansStatus != 0) {
+		if (fansStatus != 0 || fanCurveEnabled()) {
 			// turn off manual control for all fans
 			UInt16 data = 0;
 			postSmcUpdate(KeyFS__, -1, &data, sizeof(data), true);
@@ -535,8 +535,11 @@ void SMIMonitor::updateSensorsLoop() {
 	while (true) {
 		handlePendingSmcUpdates();
 
-		if (atomic_exchange_explicit(&wakeRequested, false, memory_order_acq_rel))
+		if (atomic_exchange_explicit(&wakeRequested, false, memory_order_acq_rel)) {
 			nextPoll = 0; // refresh right after wake
+			curveZone = FanCurve::Bios;
+			curveHolds = false;
+		}
 
 		if (awake && mach_absolute_time() >= nextPoll) {
 			// Saturate at zero instead of counting down forever.
@@ -556,18 +559,24 @@ void SMIMonitor::updateSensorsLoop() {
 				handlePendingSmcUpdates();
 			}
 
+			bool readFailed = false;
 			for (int i=0; i<tempCount && awake; ++i)
 			{
 				int sensor = state.tempInfo[i].index;
-				int rc = i8k_get_temp(sensor, force_access);
+				// The curve must not work on stale temperatures
+				int rc = i8k_get_temp(sensor, force_access || fanCurveEnabled());
 				if (rc == I8K_TEMP_NO_DATA)
 					rc = 0;
 				if (rc >= 0)
 					state.tempInfo[i].temp = rc;
-				else
+				else {
+					readFailed = true;
 					DBGLOG("sdell", "SMM reading error %d for temp sensor %d", rc, sensor);
+				}
 				handlePendingSmcUpdates();
 			}
+
+			applyFanCurve(readFailed);
 
 			clock_interval_to_deadline(SensorPollIntervalMs, kMillisecondScale, &nextPoll);
 		}
@@ -576,6 +585,60 @@ void SMIMonitor::updateSensorsLoop() {
 		if (!awake)
 			clock_interval_to_deadline(NotAwakeWaitMs, kMillisecondScale, &deadline);
 		waitForWork(deadline);
+	}
+}
+
+int SMIMonitor::cpuTemperature() {
+	int hottest = 0;
+	for (int i = 0; i < tempCount; ++i) {
+		int type = state.tempInfo[i].type;
+		// Same assignment of unknown types as for the SMC keys
+		if (type <= TempInfo::Unsupported || type >= TempInfo::Last)
+			type = state.tempInfo[i].index;
+		if (type == TempInfo::CPU && state.tempInfo[i].temp > hottest)
+			hottest = state.tempInfo[i].temp;
+	}
+	return hottest;
+}
+
+void SMIMonitor::applyFanCurve(bool readFailed) {
+	if (curveFailed || !fanCurveEnabled() || fansStatus != 0 || ignore_new_smc_updates || !awake)
+		return;
+
+	// The hottest sensor counts, but without the CPU temperature the firmware decides
+	int temp = 0;
+	if (!readFailed && cpuTemperature() > 0) {
+		for (int i = 0; i < tempCount; ++i)
+			if (state.tempInfo[i].temp > temp)
+				temp = state.tempInfo[i].temp;
+	}
+	curveZone = FanCurve::nextZone(curveZone, temp, fanLowTemperature, fanAutoTemperature);
+
+	int rc = 0;
+	if (curveZone == FanCurve::Bios) {
+		if (curveHolds) {
+			rc = i8k_set_fan_control_auto();
+			curveHolds = false;
+		}
+	} else {
+		if (!curveHolds) {
+			rc = i8k_set_fan_control_manual();
+			curveHolds = true;
+		}
+		int speed = curveZone == FanCurve::Off ? I8K_FAN_OFF : I8K_FAN_LOW;
+		for (int i = 0; i < fanCount && rc >= 0; ++i) {
+			// Also repeats the command if the firmware changed the fan on its own
+			int sensor = state.fanInfo[i].index;
+			if (i8k_get_fan_status(sensor) != speed)
+				rc = i8k_set_fan(sensor, speed);
+		}
+	}
+
+	if (rc < 0) {
+		SYSLOG("sdell", "fan curve: SMM write failed, leaving the fans to the firmware");
+		i8k_set_fan_control_auto();
+		curveHolds = false;
+		curveFailed = true;
 	}
 }
 
@@ -641,6 +704,11 @@ void SMIMonitor::hanldeManualControlUpdate(size_t index, UInt8 *data)
 	int rc = 0;
 
 	auto newStatus = val ? (fansStatus | (1 << index)) : (fansStatus & ~(1 << index));
+	if (newStatus != 0) {
+		// The application takes over, the curve starts from the firmware state once it lets go
+		curveHolds = false;
+		curveZone = FanCurve::Bios;
+	}
 	if (fansStatus != newStatus) {
 		if (fansStatus == 0 && newStatus != 0)
 			rc = i8k_set_fan_control_manual();
@@ -691,7 +759,13 @@ void SMIMonitor::handleManualForceFanControlUpdate(UInt8 *data)
 
 	int rc = 0;
 
-	if (fansStatus != val) {
+	if (val == 0 && curveHolds) {
+		// Sleep, shutdown or an application releasing all fans: give up the curve's manual control
+		rc = i8k_set_fan_control_auto();
+		curveZone = FanCurve::Bios;
+		fansStatus = 0;
+		force_update_counter = 10;
+	} else if (fansStatus != val) {
 		if (fansStatus == 0 && val != 0)
 			rc = i8k_set_fan_control_manual();
 		else if (fansStatus != 0 && val == 0)
@@ -700,6 +774,8 @@ void SMIMonitor::handleManualForceFanControlUpdate(UInt8 *data)
 		force_update_counter = 10;
 		DBGLOG("sdell", "Set force fan mode to %d", val);
 	}
+	// Either an application controls the fans now or the firmware does
+	curveHolds = false;
 
 	if (rc != 0)
 		SYSLOG("sdell", "Set force fan mode to %d failed: %d", val, rc);

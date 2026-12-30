@@ -1,6 +1,8 @@
 VirtualSMC Changelog
 ====================
 #### v1.3.9
+- Added a temperature fan curve to SMCDellSensors (`FanLowTemperature`, `FanAutoTemperature`, 0 disables it)
+- Added Intel DPTF's passive policy to SMCDellSensors for Dell Latitude 14" UMA boards: PL1/PL2 by Dell thermal mode, workload and sensor temperatures. Off unless `DPTFEnable` or `sysctl debug.dptf_enable=1`
 - Ported SMCBatteryManager's battery calculations, power verdicts and SMC/SMBus replies to Rust (`SMCBatteryCoreRust`, x86_64); build with `SBAT_RUST=NO` to use the C++ code
 - Fixed SMCBatteryManager arithmetic wrapping at 32 bits on absurd or unknown battery values (remaining time, time to full, rate estimate, cycle count, charge percentage), which could report a critical battery
 - Fixed the Xcode project sharing one Sanitize configuration between SMCBatteryManager and SMCSuperIO, which built each with the other's settings

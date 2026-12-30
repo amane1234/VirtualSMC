@@ -18,6 +18,7 @@
 #include <VirtualSMCSDK/kern_vsmcapi.hpp>
 
 #include "SMIState.hpp"
+#include "FanCurve.hpp"
 
 
 #define I8K_SMM_FN_STATUS					0x0025
@@ -188,6 +189,17 @@ public:
 	
 	static atomic_bool busy;
 
+	/**
+	 *  Temperature fan curve thresholds in Celsius, 0 keeps the firmware in control
+	 */
+	atomic_int fanLowTemperature = 0;
+	atomic_int fanAutoTemperature = 0;
+
+	/**
+	 *  Hottest CPU sensor in Celsius, 0 if none has data
+	 */
+	int cpuTemperature();
+
 
 private:
 	/**
@@ -332,6 +344,24 @@ private:
 	 *  Event the update thread waits on
 	 */
 	event_t updateThreadEvent() { return reinterpret_cast<event_t>(&storedSmcUpdates); }
+
+	/**
+	 *  Fan curve state, only touched by the update thread
+	 */
+	FanCurve::Zone curveZone {FanCurve::Bios};
+	bool curveHolds {false};	// the curve switched the fans to manual control
+	bool curveFailed {false};	// an SMM write failed, the firmware keeps control until reboot
+
+	bool fanCurveEnabled() {
+		return FanCurve::validSettings(fanLowTemperature, fanAutoTemperature);
+	}
+
+	/**
+	 *  Set the fans by the curve, unless an application controls them
+	 *
+	 *  @param readFailed  a temperature could not be read, leave the fans to the firmware
+	 */
+	void applyFanCurve(bool readFailed);
 
 	/**
 	 *  SMC update handlers

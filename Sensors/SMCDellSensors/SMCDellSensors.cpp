@@ -12,8 +12,40 @@
 #include <Headers/plugin_start.hpp>
 #include <Headers/kern_version.hpp>
 #include <IOKit/pwr_mgt/RootDomain.h>
+#include <IOKit/pci/IOPCIDevice.h>
+#include <sys/sysctl.h>
+#include <kern/clock.h>
 
 #include "kern_hooks.hpp"
+
+static constexpr uint32_t MsrRaplPowerUnit = 0x606;
+static constexpr uint32_t MsrPkgPowerLimit = 0x610;
+static constexpr uint32_t MsrPkgEnergyStatus = 0x611;
+// MCHBAR copy of the package power limit, only read here
+static constexpr uint32_t MchbarPkgPowerLimit = 0x59A0;
+
+// debug.dptf_enable and debug.dptf_mode
+static atomic_int dptfEnableSetting = 0;
+static atomic_int dptfModeSetting = 0;
+
+static int dptfSysctl SYSCTL_HANDLER_ARGS {
+	bool isMode = arg2 != 0;
+	auto &setting = isMode ? dptfModeSetting : dptfEnableSetting;
+	int value = setting;
+	int error = sysctl_handle_int(oidp, &value, 0, req);
+	if (error || !req->newptr)
+		return error;
+	bool valid = value == 0 || value == 1 || (isMode && (value == Dptf::Cool || value == Dptf::Quiet || value == Dptf::Performance));
+	if (!valid)
+		return EINVAL;
+	setting = value;
+	return 0;
+}
+
+static SYSCTL_PROC(_debug, OID_AUTO, dptf_enable, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED, nullptr, 0,
+	dptfSysctl, "I", "SMCDellSensors: 1 applies the DPTF power limits, 0 only observes");
+static SYSCTL_PROC(_debug, OID_AUTO, dptf_mode, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED, nullptr, 1,
+	dptfSysctl, "I", "SMCDellSensors: 0 follows the firmware, 1 balance, 2 cool, 4 quiet, 8 performance");
 
 OSDefineMetaClassAndStructors(SMCDellSensors, IOService)
 
@@ -29,6 +61,13 @@ bool SMCDellSensors::init(OSDictionary *properties) {
 	OSNumber * Multiplier = OSDynamicCast(OSNumber, properties->getObject("FanMultiplier"));
 	if (Multiplier && Multiplier->unsigned32BitValue() > 0)
 		SMIMonitor::getShared()->fanMult = Multiplier->unsigned32BitValue();
+	OSNumber *fanLow = OSDynamicCast(OSNumber, properties->getObject("FanLowTemperature"));
+	OSNumber *fanAuto = OSDynamicCast(OSNumber, properties->getObject("FanAutoTemperature"));
+	if (fanLow && fanAuto) {
+		SMIMonitor::getShared()->fanLowTemperature = fanLow->unsigned32BitValue();
+		SMIMonitor::getShared()->fanAutoTemperature = fanAuto->unsigned32BitValue();
+	}
+	dptfEnableSetting = OSDynamicCast(OSBoolean, properties->getObject("DPTFEnable")) == kOSBooleanTrue;
 	return true;
 }
 
@@ -169,6 +208,7 @@ bool SMCDellSensors::start(IOService *provider) {
 	}
 
 	SMIMonitor::getShared()->start();
+	startDptf();
 
 	PMinit();
 	provider->joinPMtree(this);
@@ -228,6 +268,10 @@ IOReturn SMCDellSensors::IOSleepHandler(void *target, void *, UInt32 messageType
 	if (messageType == kIOMessageSystemWillSleep || messageType == kIOMessageSystemWillPowerOff || messageType == kIOMessageSystemWillRestart) {
 		if (that && that->eventTimer)
 			that->eventTimer->cancelTimeout();
+		if (that && that->dptfTimer) {
+			that->dptfSleeping = true;
+			that->dptfTimer->cancelTimeout();
+		}
 		SMIMonitor::getShared()->handlePowerOff();
 	} else if (messageType == kIOMessageSystemHasPoweredOn || messageType == kIOMessageSystemWillNotSleep) {
 		auto that = OSDynamicCast(SMCDellSensors, reinterpret_cast<SMCDellSensors*>(target));
@@ -235,8 +279,185 @@ IOReturn SMCDellSensors::IOSleepHandler(void *target, void *, UInt32 messageType
 			that->eventTimer->setTimeoutMS(10000);
 		else
 			SMIMonitor::getShared()->handlePowerOn();
+		if (that && that->dptfTimer) {
+			that->dptfReset = true;
+			that->dptfSleeping = false;
+			that->dptfTimer->setTimeoutMS(DptfWakeDelayMs);
+		}
 	}
 
 	return kIOReturnSuccess;
 }
 
+static IOMemoryMap *mapPowerLimitMmio() {
+	auto matching = IOService::serviceMatching("IOPCIDevice");
+	auto iterator = matching ? IOService::getMatchingServices(matching) : nullptr;
+	OSSafeReleaseNULL(matching);
+	if (!iterator)
+		return nullptr;
+
+	uint64_t base = 0;
+	while (auto object = iterator->getNextObject()) {
+		auto device = OSDynamicCast(IOPCIDevice, object);
+		if (device && !device->getBusNumber() && !device->getDeviceNumber() && !device->getFunctionNumber()) {
+			uint32_t low = device->configRead32(0x48), high = device->configRead32(0x4C);
+			if (low & 1)
+				base = (static_cast<uint64_t>(high) << 32 | low) & 0x7FFFFF8000ULL;
+			break;
+		}
+	}
+	iterator->release();
+	if (!base)
+		return nullptr;
+
+	auto descriptor = IOMemoryDescriptor::withPhysicalAddress(base + MchbarPkgPowerLimit, sizeof(uint64_t), kIODirectionIn);
+	if (!descriptor)
+		return nullptr;
+	auto map = descriptor->map(kIOMapInhibitCache);
+	descriptor->release();
+	return map;
+}
+
+void SMCDellSensors::startDptf() {
+	auto matching = IOService::serviceMatching("IOACPIPlatformDevice");
+	auto iterator = matching ? IOService::getMatchingServices(matching) : nullptr;
+	OSSafeReleaseNULL(matching);
+	if (iterator) {
+		static constexpr const char *sensorNames[Dptf::Cpu] {"TSKN", "TMEM", "NGFF"};
+		while (auto object = iterator->getNextObject()) {
+			auto device = OSDynamicCast(IOACPIPlatformDevice, object);
+			if (!device)
+				continue;
+			if (!ietm && !strcmp(device->getName(), "IETM")) {
+				device->retain();
+				ietm = device;
+			}
+			for (size_t i = 0; i < arrsize(sensorNames); i++) {
+				if (!thermalSensors[i] && !strcmp(device->getName(), sensorNames[i])) {
+					device->retain();
+					thermalSensors[i] = device;
+				}
+			}
+		}
+		iterator->release();
+	}
+
+	// The limits are only right for the boards they were taken from, the firmware says which one this is
+	bool matches = false;
+	if (ietm && thermalSensors[Dptf::Skin] && thermalSensors[Dptf::Memory] && thermalSensors[Dptf::Ssd]) {
+		OSObject *result = nullptr;
+		if (ietm->evaluateObject("GDDV", &result) == kIOReturnSuccess) {
+			auto package = OSDynamicCast(OSArray, result);
+			auto data = package ? OSDynamicCast(OSData, package->getObject(0)) : nullptr;
+			matches = data && data->getLength() == DptfGddvLength;
+		}
+		OSSafeReleaseNULL(result);
+	}
+
+	if (!matches || !workLoop) {
+		setProperty("DPTF-Status", matches ? "no work loop" : "no matching firmware tables");
+		return;
+	}
+
+	dptfTimer = IOTimerEventSource::timerEventSource(this,
+		[](OSObject *owner, IOTimerEventSource *) {
+			auto that = OSDynamicCast(SMCDellSensors, owner);
+			if (that)
+				that->dptfTick();
+		});
+	if (!dptfTimer || workLoop->addEventSource(dptfTimer) != kIOReturnSuccess) {
+		SYSLOG("sdell", "DPTF timer setup failed");
+		OSSafeReleaseNULL(dptfTimer);
+		return;
+	}
+
+	mmioLimit = mapPowerLimitMmio();
+	sysctl_register_oid(&sysctl__debug_dptf_enable);
+	sysctl_register_oid(&sysctl__debug_dptf_mode);
+	setProperty("DPTF-Status", "running");
+	// The first seconds of boot are not a workload to judge
+	dptfTimer->setTimeoutMS(DptfWakeDelayMs);
+}
+
+void SMCDellSensors::dptfTick() {
+	// The sleep handler rearms the timer after wake
+	if (dptfSleeping)
+		return;
+	if (atomic_exchange_explicit(&dptfReset, false, memory_order_acq_rel)) {
+		dptfState = {};
+		energyValid = false;
+	}
+
+	uint32_t temps[Dptf::SensorCount] {};
+	for (size_t i = 0; i < arrsize(thermalSensors); i++) {
+		UInt32 value = 0;
+		if (thermalSensors[i]->evaluateInteger("_TMP", &value) == kIOReturnSuccess)
+			temps[i] = value;
+	}
+	int cpu = SMIMonitor::getShared()->cpuTemperature();
+	if (cpu > 0)
+		temps[Dptf::Cpu] = 2732 + cpu * 10;
+
+	uint64_t units = rdmsr64(MsrRaplPowerUnit);
+	uint32_t powerShift = units & 0xF, energyShift = (units >> 8) & 0x1F;
+
+	uint32_t energy = static_cast<uint32_t>(rdmsr64(MsrPkgEnergyStatus));
+	uint64_t now = mach_absolute_time(), elapsed = 0;
+	uint32_t power = 0;
+	if (energyValid) {
+		absolutetime_to_nanoseconds(now - lastEnergyTime, &elapsed);
+		power = Dptf::powerMw(lastEnergy, energy, energyShift, static_cast<uint32_t>(elapsed / 1000000));
+		Dptf::updateLoad(dptfState, power);
+	}
+	lastEnergy = energy;
+	lastEnergyTime = now;
+	energyValid = true;
+
+	uint32_t mode = dptfModeSetting;
+	if (!mode) {
+		OSObject *result = nullptr;
+		if (ietm->evaluateObject("ODVP", &result) == kIOReturnSuccess) {
+			auto package = OSDynamicCast(OSArray, result);
+			auto number = package ? OSDynamicCast(OSNumber, package->getObject(3)) : nullptr;
+			if (number)
+				mode = number->unsigned32BitValue();
+		}
+		OSSafeReleaseNULL(result);
+	}
+	mode = Dptf::normalizeMode(mode);
+	auto limits = Dptf::tick(dptfState, mode, temps);
+
+	uint64_t raw = rdmsr64(MsrPkgPowerLimit);
+	bool locked = Dptf::locked(raw);
+	if (dptfEnableSetting && !locked) {
+		if (!limitApplied) {
+			savedLimit = raw;
+			limitApplied = true;
+		}
+		// Also puts the limits back after the firmware or another tool changed them
+		uint64_t wanted = Dptf::withLimits(raw, powerShift, limits);
+		if (wanted != raw)
+			wrmsr64(MsrPkgPowerLimit, wanted);
+	} else if (limitApplied && !locked) {
+		wrmsr64(MsrPkgPowerLimit, Dptf::withLimits(raw, powerShift, Dptf::limitsOf(savedLimit, powerShift)));
+		limitApplied = false;
+	}
+
+	setProperty("DPTF-Enabled", limitApplied ? 1 : 0, 32);
+	setProperty("DPTF-Mode", mode, 32);
+	setProperty("DPTF-Load", dptfState.load, 32);
+	setProperty("DPTF-PowerMw", power, 32);
+	setProperty("DPTF-SkinTemp", temps[Dptf::Skin], 32);
+	setProperty("DPTF-MemoryTemp", temps[Dptf::Memory], 32);
+	setProperty("DPTF-SsdTemp", temps[Dptf::Ssd], 32);
+	setProperty("DPTF-CpuTemp", temps[Dptf::Cpu], 32);
+	setProperty("DPTF-PL1Mw", limits.pl1, 32);
+	setProperty("DPTF-PL2Mw", limits.pl2, 32);
+	setProperty("DPTF-MSR-Limit", rdmsr64(MsrPkgPowerLimit), 64);
+	if (mmioLimit) {
+		auto registers = reinterpret_cast<volatile uint32_t *>(mmioLimit->getVirtualAddress());
+		setProperty("DPTF-MMIO-Limit", static_cast<uint64_t>(registers[1]) << 32 | registers[0], 64);
+	}
+
+	dptfTimer->setTimeoutMS(DptfPeriodMs);
+}
