@@ -49,7 +49,7 @@
 			<key>FanAutoTemperature</key>
 			<integer>82</integer>
 			<key>DPTFEnable</key>
-			<false/>
+			<true/>
 			<key>CFBundleIdentifier</key>
 			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 			<key>IOClass</key>
