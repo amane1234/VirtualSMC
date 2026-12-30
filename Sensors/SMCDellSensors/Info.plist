@@ -45,7 +45,7 @@
 			<key>FanMultiplier</key>
 			<integer>1</integer>
 			<key>FanLowTemperature</key>
-			<integer>65</integer>
+			<integer>0</integer>
 			<key>FanAutoTemperature</key>
 			<integer>82</integer>
 			<key>DPTFEnable</key>
